@@ -93,7 +93,7 @@ namespace TiaMcp
                         "Blocks with Program_Alarm cannot go through import_scl (alarm texts are not in SCL): use export_block_xml, " +
                         "edit the XML, import_block_xml(overwrite=true), compile; check the alarm-text report it returns. " +
                         "Hardware: list_hardware, get_hw_attributes, set_hw_attribute, plug_module, delete_hw_item, create_device; " +
-                        "TypeIdentifier = 'OrderNumber:<MLFB>/<firmware>' (build_type_identifier). " +
+                        "TypeIdentifier = 'OrderNumber:<MLFB>/<firmware>' (search_hw_catalog or build_type_identifier). " +
                         "No download to the PLC and no online functions.";
                 })
                 .WithStdioServerTransport()

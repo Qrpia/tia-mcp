@@ -56,6 +56,8 @@ namespace Siemens.Engineering
     {
         public TiaPortal(TiaPortalMode mode) => throw Stub.Fail();
         public ProjectComposition Projects => throw Stub.Fail();
+        // V20 only (not in V17), verified by reflection on PublicAPI\V20 2026-12-14.
+        public HW.HardwareCatalog.HardwareCatalog HardwareCatalog => throw Stub.Fail();
         public event EventHandler<EventArgs> Disposed { add => throw Stub.Fail(); remove => throw Stub.Fail(); }
         public static IList<TiaPortalProcess> GetProcesses() => throw Stub.Fail();
         public void Dispose() => throw Stub.Fail();
@@ -102,16 +104,18 @@ namespace Siemens.Engineering.HW
     {
         public string Name => throw Stub.Fail();
         public DeviceItemComposition DeviceItems => throw Stub.Fail();
-        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
         public bool CanPlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
         public DeviceItem PlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
     }
-    public abstract class Device : HardwareObject
+    // Verified on V20 (2026-12-14): HardwareObject has no GetService; Device and DeviceItem have it.
+    public abstract class Device : HardwareObject, IEngineeringServiceProvider
     {
+        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
         public void Delete() => throw Stub.Fail();
     }
-    public abstract class DeviceItem : HardwareObject
+    public abstract class DeviceItem : HardwareObject, IEngineeringServiceProvider
     {
+        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
         public AddressComposition Addresses => throw Stub.Fail();
         public void Delete() => throw Stub.Fail();
     }
@@ -139,6 +143,19 @@ namespace Siemens.Engineering.HW.Features
     public abstract class SoftwareContainer : StubObject, IEngineeringService { public HW.Software Software => throw Stub.Fail(); }
     public abstract class NetworkInterface : StubObject, IEngineeringService { public HW.NodeComposition Nodes => throw Stub.Fail(); }
 }
+
+namespace Siemens.Engineering.HW.HardwareCatalog
+{
+    // V20 only, verified by reflection on PublicAPI\V20 2026-12-14.
+    public abstract class HardwareCatalog : StubObject { public IList<CatalogEntry> Find(string filter) => throw Stub.Fail(); }
+    public abstract class CatalogEntry : StubObject
+    {
+        public string ArticleNumber => throw Stub.Fail();
+        public string CatalogPath => throw Stub.Fail();
+        public string Description => throw Stub.Fail();
+        public string TypeIdentifier => throw Stub.Fail();
+        public string Version => throw Stub.Fail();
+    }
 
 namespace Siemens.Engineering.SW
 {

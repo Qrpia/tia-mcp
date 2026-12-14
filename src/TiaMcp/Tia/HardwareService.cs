@@ -119,6 +119,22 @@ namespace TiaMcp.Tia
             return sb.ToString().TrimEnd();
         }
 
+        // ---------------------------------------------------------------- catalog (V20 API)
+
+        public static string SearchCatalog(TiaPortal portal, string filter, int max)
+        {
+            if (string.IsNullOrWhiteSpace(filter))
+                throw new ToolException("filter is empty. Use an order number (e.g. '6ES7 131-6BH01') or a part of the name.");
+            var entries = portal.HardwareCatalog.Find(filter.Trim());
+            var sb = new StringBuilder();
+            sb.AppendLine($"Hardware catalog: {entries.Count} match(es) for '{filter}'" + (entries.Count > max ? $", first {max} shown" : ""));
+            sb.AppendLine("Format: TypeIdentifier | article number | version | description | catalog path");
+            foreach (var e in entries.Take(max))
+                sb.AppendLine($"  {e.TypeIdentifier} | {e.ArticleNumber} | {e.Version} | " +
+                              $"{(e.Description ?? "").Replace("\n", " ").Replace("\r", "")} | {e.CatalogPath}");
+            return sb.ToString().TrimEnd();
+        }
+
         // ---------------------------------------------------------------- type identifier
 
         /// <summary>Turns a TIA rejection of a TypeIdentifier into a readable error with the expected format.</summary>

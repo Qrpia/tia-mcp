@@ -18,7 +18,7 @@ namespace TiaMcp.Tia
             "TypeIdentifier format: 'OrderNumber:<MLFB>/<firmware>', e.g. 'OrderNumber:6ES7 512-1DK01-0AB0/V2.9' " +
             "(MLFB with a space after the 4th character, firmware as shown in the TIA catalog). " +
             "The firmware version must exist for that MLFB in the installed TIA Portal. " +
-            "Openness has no catalog search; take MLFB and firmware from the TIA hardware catalog or the module label.";
+            "search_hw_catalog returns exact TypeIdentifiers from the installed catalog.";
 
         /// <summary>
         /// Builds 'OrderNumber:&lt;MLFB&gt;/&lt;FW&gt;'. Only the format is checked; TIA validates the

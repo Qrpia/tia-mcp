@@ -75,7 +75,8 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
 | `list_hardware(device?)` | Drzewo sprzętu: urządzenia, rack, CPU, moduły, interfejsy z pozycją, numerem MLFB, FW, adresami I/O, IP i nazwą PROFINET. Każda linia kończy się ścieżką elementu |
 | `get_hw_attributes(path, target?, index?)` | Wszystkie atrybuty Openness elementu, węzła sieciowego (`target=node`) albo zakresu adresów (`target=address`) |
-| `build_type_identifier(order_number, firmware?)` | Składa `TypeIdentifier` z MLFB i firmware: `6ES7512-1DK01-0AB0` + `V2.9` → `OrderNumber:6ES7 512-1DK01-0AB0/V2.9`. Sprawdza tylko format; Openness nie ma wyszukiwarki katalogu |
+| `build_type_identifier(order_number, firmware?)` | Składa `TypeIdentifier` z MLFB i firmware: `6ES7512-1DK01-0AB0` + `V2.9` → `OrderNumber:6ES7 512-1DK01-0AB0/V2.9`. Sprawdza tylko format |
+| `search_hw_catalog(filter)` | Szukanie w katalogu sprzętu TIA V20 (`TiaPortal.HardwareCatalog.Find`) po MLFB lub nazwie, zwraca dokładne `TypeIdentifier` |
 | `set_hw_attribute(path, attribute, value, target?, index?)` | Zmiana atrybutu, np. IP (`node`, `Address`), maska (`SubnetMask`), nazwa PROFINET (`PnDeviceName`), adres startowy I/O (`address`, `StartAddress`), parametry modułu |
 | `plug_module(parent_path, type_identifier, name, position)` | Włożenie nowego modułu do slotu (`CanPlugNew` → `PlugNew`) |
 | `delete_hw_item(path, confirm_name)` | Usunięcie modułu albo całego urządzenia; `confirm_name` musi powtórzyć nazwę |

@@ -249,10 +249,18 @@ namespace TiaMcp.Tools
             [Description("Index of the node or address range (the #n in list_hardware). Default 0.")] int index = 0)
             => Run("get_hw_attributes", () => HardwareService.GetAttributes(TiaSession.Current.RequireProject(), path, target, index));
 
+        [McpServerTool(Name = "search_hw_catalog", ReadOnly = true, Idempotent = true)]
+        [Description("Search the TIA Portal V20 hardware catalog (TiaPortal.HardwareCatalog.Find) by order number or text. " +
+                     "Returns TypeIdentifier values for create_device and plug_module.")]
+        public Task<CallToolResult> SearchHwCatalog(
+            [Description("Order number (e.g. '6ES7 131-6BH01') or part of the name.")] string filter,
+            [Description("Maximum number of results. Default 30.")] int max_results = 30)
+            => Run("search_hw_catalog", () => HardwareService.SearchCatalog(TiaSession.Current.RequirePortal(), filter, Math.Max(1, max_results)));
+
         [McpServerTool(Name = "build_type_identifier", ReadOnly = true, Idempotent = true)]
         [Description("Build a hardware TypeIdentifier for create_device/plug_module from an order number (MLFB) and firmware: " +
                      "'6ES7512-1DK01-0AB0' + 'V2.9' -> 'OrderNumber:6ES7 512-1DK01-0AB0/V2.9'. Only the format is checked; " +
-                     "TIA checks that the MLFB/firmware exists when the device or module is created. Openness has no catalog search.")]
+                     "TIA checks that the MLFB/firmware exists when the device or module is created. To look up MLFB/firmware use search_hw_catalog.")]
         public Task<CallToolResult> BuildTypeIdentifier(
             [Description("Order number (MLFB), with or without spaces, e.g. '6ES7512-1DK01-0AB0'.")] string order_number,
             [Description("Firmware version, e.g. 'V2.9'. Empty for items without firmware.")] string? firmware = null)
