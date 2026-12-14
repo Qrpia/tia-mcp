@@ -1,5 +1,9 @@
 // Compile-only declarations mirroring the TIA Portal Openness API surface used by TiaMcp.
 // No Siemens implementation code. Every member throws NotSupportedException.
+//
+// RULE: declare only what TiaMcp uses, and only what exists in the real Siemens.Engineering.dll (V20).
+// After every change run scripts\audit-stub.ps1 on a PC with TIA Portal V20: it fails on any type or
+// member that the real assembly does not have. Enum values are declared only where the code uses them.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -16,20 +20,21 @@ namespace Siemens.Engineering
         void SetAttribute(string name, object value);
         IList<EngineeringAttributeInfo> GetAttributeInfos();
     }
-    public enum EngineeringAttributeAccessMode { None = 0, Read = 1, Write = 2, ReadWrite = 3 }
+    public enum EngineeringAttributeAccessMode { }
     public abstract class EngineeringAttributeInfo
     {
         public string Name => throw Stub.Fail();
         public EngineeringAttributeAccessMode AccessMode => throw Stub.Fail();
     }
+    // Explicit implementations, as in the real assembly: code must cast to IEngineeringObject.
     public abstract class StubObject : IEngineeringObject
     {
-        public object GetAttribute(string name) => throw Stub.Fail();
-        public void SetAttribute(string name, object value) => throw Stub.Fail();
-        public IList<EngineeringAttributeInfo> GetAttributeInfos() => throw Stub.Fail();
+        object IEngineeringObject.GetAttribute(string name) => throw Stub.Fail();
+        void IEngineeringObject.SetAttribute(string name, object value) => throw Stub.Fail();
+        IList<EngineeringAttributeInfo> IEngineeringObject.GetAttributeInfos() => throw Stub.Fail();
     }
     public interface IEngineeringService { }
-    public interface IEngineeringServiceProvider { T GetService<T>() where T : class, IEngineeringService; }
+    public interface IEngineeringServiceProvider { T GetService<T>() where T : IEngineeringService; }
 
     public abstract class StubList<T> : IEnumerable<T>
     {
@@ -42,15 +47,14 @@ namespace Siemens.Engineering
     public class EngineeringObjectDisposedException : EngineeringException { }
     public class EngineeringSecurityException : EngineeringException { }
 
-    [Flags] public enum ExportOptions { None = 0, WithDefaults = 1, WithReadOnly = 2 }
+    [Flags] public enum ExportOptions { None = 0, WithDefaults = 1 }
     public enum TiaPortalMode { WithoutUserInterface = 0, WithUserInterface = 1 }
-    public enum ProjectArchivationMode { None = 0, Compressed = 1, DiscardRestorableData = 2, DiscardRestorableDataAndCompressed = 3 }
+    public enum ProjectArchivationMode { Compressed = 1 }
 
     public class TiaPortal : StubObject, IDisposable
     {
         public TiaPortal(TiaPortalMode mode) => throw Stub.Fail();
         public ProjectComposition Projects => throw Stub.Fail();
-        public HW.HardwareCatalog.HardwareCatalog HardwareCatalog => throw Stub.Fail();
         public event EventHandler<EventArgs> Disposed { add => throw Stub.Fail(); remove => throw Stub.Fail(); }
         public static IList<TiaPortalProcess> GetProcesses() => throw Stub.Fail();
         public void Dispose() => throw Stub.Fail();
@@ -97,7 +101,7 @@ namespace Siemens.Engineering.HW
     {
         public string Name => throw Stub.Fail();
         public DeviceItemComposition DeviceItems => throw Stub.Fail();
-        public T GetService<T>() where T : class, IEngineeringService => throw Stub.Fail();
+        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
         public bool CanPlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
         public DeviceItem PlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
     }
@@ -135,19 +139,6 @@ namespace Siemens.Engineering.HW.Features
     public abstract class NetworkInterface : StubObject, IEngineeringService { public HW.NodeComposition Nodes => throw Stub.Fail(); }
 }
 
-namespace Siemens.Engineering.HW.HardwareCatalog
-{
-    public abstract class HardwareCatalog : StubObject { public IList<CatalogEntry> Find(string filter) => throw Stub.Fail(); }
-    public abstract class CatalogEntry : StubObject
-    {
-        public string ArticleNumber => throw Stub.Fail();
-        public string CatalogPath => throw Stub.Fail();
-        public string Description => throw Stub.Fail();
-        public string TypeIdentifier => throw Stub.Fail();
-        public string Version => throw Stub.Fail();
-    }
-}
-
 namespace Siemens.Engineering.SW
 {
     public abstract class PlcSoftware : HW.Software, IEngineeringServiceProvider
@@ -156,13 +147,13 @@ namespace Siemens.Engineering.SW
         public Blocks.PlcBlockSystemGroup BlockGroup => throw Stub.Fail();
         public ExternalSources.PlcExternalSourceSystemGroup ExternalSourceGroup => throw Stub.Fail();
         public Tags.PlcTagTableSystemGroup TagTableGroup => throw Stub.Fail();
-        public T GetService<T>() where T : class, IEngineeringService => throw Stub.Fail();
+        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
     }
 }
 
 namespace Siemens.Engineering.SW.Blocks
 {
-    public enum ProgrammingLanguage { Undef = 0, STL = 1, LAD = 2, FBD = 3, SCL = 4, DB = 5, GRAPH = 6 }
+    public enum ProgrammingLanguage { }
 
     public abstract class PlcBlock : StubObject, ExternalSources.IGenerateSource
     {
@@ -253,7 +244,7 @@ namespace Siemens.Engineering.SW.Tags
 
 namespace Siemens.Engineering.Compiler
 {
-    public enum CompilerResultState { Success = 0, Information = 1, Warning = 2, Error = 3 }
+    public enum CompilerResultState { Success = 0, Warning = 2, Error = 3 }
     public interface ICompilable : IEngineeringService { CompilerResult Compile(); }
     public abstract class CompilerResult : StubObject
     {

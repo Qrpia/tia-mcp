@@ -119,18 +119,22 @@ namespace TiaMcp.Tia
             return sb.ToString().TrimEnd();
         }
 
-        public static string SearchCatalog(TiaPortal portal, string filter, int max)
+        // ---------------------------------------------------------------- type identifier
+
+        /// <summary>Turns a TIA rejection of a TypeIdentifier into a readable error with the expected format.</summary>
+        private static ToolException TypeIdentifierError(string action, string typeIdentifier, Exception ex)
         {
-            if (string.IsNullOrWhiteSpace(filter))
-                throw new ToolException("filter is empty. Use an order number (e.g. '6ES7 131-6BH01') or a part of the name.");
-            var entries = portal.HardwareCatalog.Find(filter.Trim());
-            var sb = new StringBuilder();
-            sb.AppendLine($"Hardware catalog: {entries.Count} match(es) for '{filter}'" + (entries.Count > max ? $", first {max} shown" : ""));
-            sb.AppendLine("Format: TypeIdentifier | article number | version | description | catalog path");
-            foreach (var e in entries.Take(max))
-                sb.AppendLine($"  {Attr.Text(e, "TypeIdentifier")} | {Attr.Text(e, "ArticleNumber")} | {Attr.Text(e, "Version")} | " +
-                              $"{Attr.Text(e, "Description").Replace("\n", " ").Replace("\r", "")} | {Attr.Text(e, "CatalogPath")}");
-            return sb.ToString().TrimEnd();
+            var inner = ErrorFormatter.Unwrap(ex);
+            var details = ErrorFormatter.DetailMessages(inner);
+            return new ToolException(
+                $"TIA Portal rejected {action} with TypeIdentifier '{typeIdentifier}': {inner.Message}" +
+                (details.Count > 0 ? " (" + string.Join("; ", details) + ")" : "") + Environment.NewLine + TypeIdentifier.Help);
+        }
+
+        private static bool IsSessionLoss(Exception ex)
+        {
+            var name = ErrorFormatter.Unwrap(ex).GetType().Name;
+            return name == "EngineeringObjectDisposedException" || name == "NonRecoverableException";
         }
 
         // ---------------------------------------------------------------- write
@@ -148,18 +152,23 @@ namespace TiaMcp.Tia
         public static string PlugModule(Project project, string parentPath, string typeIdentifier, string name, int position)
         {
             if (string.IsNullOrWhiteSpace(typeIdentifier))
-                throw new ToolException("type_identifier is empty. Find it with search_hw_catalog (e.g. 'OrderNumber:6ES7 131-6BH01-0BA0/V2.0').");
+                throw new ToolException("type_identifier is empty. " + TypeIdentifier.Help);
             if (string.IsNullOrWhiteSpace(name))
                 throw new ToolException("name is empty.");
             var (device, item) = Resolve(project, parentPath);
             HardwareObject parent = (HardwareObject?)item ?? device;
             var parentLabel = item != null ? parentPath : device.Name;
 
-            if (!parent.CanPlugNew(typeIdentifier.Trim(), name.Trim(), position))
+            bool canPlug;
+            try { canPlug = parent.CanPlugNew(typeIdentifier.Trim(), name.Trim(), position); }
+            catch (Exception ex) when (!(ex is ToolException) && !IsSessionLoss(ex)) { throw TypeIdentifierError("plugging", typeIdentifier, ex); }
+            if (!canPlug)
                 throw new ToolException($"TIA Portal says '{typeIdentifier}' cannot be plugged into {parentLabel} at position {position}. " +
                                         "Check the slot (list_hardware shows the positions in use), the type identifier and its version, " +
-                                        "and that the parent is the rack/station (not a module).");
-            var plugged = parent.PlugNew(typeIdentifier.Trim(), name.Trim(), position);
+                                        "and that the parent is the rack/station (not a module). " + TypeIdentifier.Help);
+            DeviceItem plugged;
+            try { plugged = parent.PlugNew(typeIdentifier.Trim(), name.Trim(), position); }
+            catch (Exception ex) when (!(ex is ToolException) && !IsSessionLoss(ex)) { throw TypeIdentifierError("plugging", typeIdentifier, ex); }
             Log.Info($"plug_module: {typeIdentifier} as {plugged.Name} into {parentLabel} @ {position}");
             var sb = new StringBuilder();
             sb.AppendLine($"Plugged {plugged.Name} ({Attr.Text(plugged, "OrderNumber")}) into {parentLabel} at position {position}.");
@@ -188,12 +197,14 @@ namespace TiaMcp.Tia
         public static string CreateDevice(Project project, string typeIdentifier, string itemName, string deviceName)
         {
             if (string.IsNullOrWhiteSpace(typeIdentifier))
-                throw new ToolException("type_identifier is empty. Find it with search_hw_catalog.");
+                throw new ToolException("type_identifier is empty. " + TypeIdentifier.Help);
             if (string.IsNullOrWhiteSpace(itemName) || string.IsNullOrWhiteSpace(deviceName))
                 throw new ToolException("name and device_name are required.");
             if (AllDevices(project).Any(d => string.Equals(d.Device.Name, deviceName.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new ToolException($"A device named '{deviceName}' already exists.");
-            var device = project.Devices.CreateWithItem(typeIdentifier.Trim(), itemName.Trim(), deviceName.Trim());
+            Device device;
+            try { device = project.Devices.CreateWithItem(typeIdentifier.Trim(), itemName.Trim(), deviceName.Trim()); }
+            catch (Exception ex) when (!IsSessionLoss(ex)) { throw TypeIdentifierError("creating the device", typeIdentifier, ex); }
             Log.Info($"create_device: {typeIdentifier} as {device.Name}");
             return $"Device '{device.Name}' created ({typeIdentifier}).{Environment.NewLine}{ListHardware(project, device.Name)}";
         }

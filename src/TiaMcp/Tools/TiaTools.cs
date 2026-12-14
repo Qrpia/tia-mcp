@@ -201,12 +201,18 @@ namespace TiaMcp.Tools
             [Description("Index of the node or address range (the #n in list_hardware). Default 0.")] int index = 0)
             => Run("get_hw_attributes", () => HardwareService.GetAttributes(TiaSession.Current.RequireProject(), path, target, index));
 
-        [McpServerTool(Name = "search_hw_catalog", ReadOnly = true, Idempotent = true)]
-        [Description("Search the TIA hardware catalog by order number or text. Returns TypeIdentifier values for plug_module and create_device.")]
-        public Task<CallToolResult> SearchHwCatalog(
-            [Description("Order number (e.g. '6ES7 131-6BH01') or part of the name.")] string filter,
-            [Description("Maximum number of results. Default 30.")] int max_results = 30)
-            => Run("search_hw_catalog", () => HardwareService.SearchCatalog(TiaSession.Current.RequirePortal(), filter, Math.Max(1, max_results)));
+        [McpServerTool(Name = "build_type_identifier", ReadOnly = true, Idempotent = true)]
+        [Description("Build a hardware TypeIdentifier for create_device/plug_module from an order number (MLFB) and firmware: " +
+                     "'6ES7512-1DK01-0AB0' + 'V2.9' -> 'OrderNumber:6ES7 512-1DK01-0AB0/V2.9'. Only the format is checked; " +
+                     "TIA checks that the MLFB/firmware exists when the device or module is created. Openness has no catalog search.")]
+        public Task<CallToolResult> BuildTypeIdentifier(
+            [Description("Order number (MLFB), with or without spaces, e.g. '6ES7512-1DK01-0AB0'.")] string order_number,
+            [Description("Firmware version, e.g. 'V2.9'. Empty for items without firmware.")] string? firmware = null)
+        {
+            // Pure string work: no TIA connection and no Openness thread needed.
+            try { return Task.FromResult(Result(TypeIdentifier.Build(order_number, firmware), isError: false)); }
+            catch (ToolException ex) { return Task.FromResult(Result(ex.Message, isError: true)); }
+        }
 
         [McpServerTool(Name = "set_hw_attribute", Destructive = true)]
         [Description("Change one hardware attribute. Examples: IP -> target=node, attribute 'Address'; subnet mask -> 'SubnetMask'; " +
@@ -223,7 +229,7 @@ namespace TiaMcp.Tools
 
         [McpServerTool(Name = "plug_module", Destructive = true)]
         [Description("Plug a new module from the catalog into a rack/station slot (HardwareObject.PlugNew). " +
-                     "Get type_identifier from search_hw_catalog and free positions from list_hardware. Backup before the first write; blocked with --read-only.")]
+                     "type_identifier is 'OrderNumber:<MLFB>/<firmware>' (see build_type_identifier); free positions come from list_hardware. Backup before the first write; blocked with --read-only.")]
         public Task<CallToolResult> PlugModule(
             [Description("Path of the parent (usually the rack, e.g. 'IO_Station/Rack_0').")] string parent_path,
             [Description("TypeIdentifier, e.g. 'OrderNumber:6ES7 131-6BH01-0BA0/V2.0'.")] string type_identifier,
@@ -243,7 +249,7 @@ namespace TiaMcp.Tools
         [Description("Create a new device from the catalog (Devices.CreateWithItem), e.g. a CPU or an ET 200SP interface module. " +
                      "Backup before the first write; blocked with --read-only.")]
         public Task<CallToolResult> CreateDevice(
-            [Description("TypeIdentifier from search_hw_catalog.")] string type_identifier,
+            [Description("TypeIdentifier 'OrderNumber:<MLFB>/<firmware>', e.g. 'OrderNumber:6ES7 512-1DK01-0AB0/V2.9' (see build_type_identifier).")] string type_identifier,
             [Description("Name of the main item (e.g. 'PLC_2' or 'IM155-6').")] string name,
             [Description("Name of the device/station (e.g. 'PLC_2' or 'IO_Station_1').")] string device_name)
             => Write("create_device", () => HardwareService.CreateDevice(TiaSession.Current.RequireProject(), type_identifier, name, device_name));

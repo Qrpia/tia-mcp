@@ -18,6 +18,10 @@ namespace TiaMcp.Infrastructure
     ///   4. Registry: INSTALLPATH of "Totally Integrated Automation Portal V20" + \PublicAPI\V20[\net48]
     ///   5. C:\Program Files\Siemens\Automation\Portal V20\PublicAPI\V20[\net48]
     ///
+    /// A folder is accepted only when its Siemens.Engineering.dll has the same assembly version the server
+    /// was compiled against (V20 = 20.0.0.0). The registry lists every API version TIA ships (V17, V18, ...),
+    /// and loading an older one makes types and members disappear at run time.
+    ///
     /// This class must not reference any Siemens type.
     /// </summary>
     public static class OpennessResolver
@@ -48,7 +52,7 @@ namespace TiaMcp.Infrastructure
             var lines = new List<string>();
             lines.Add(_selectedDir != null
                 ? $"Openness assemblies folder: {_selectedDir}"
-                : "Openness assemblies (Siemens.Engineering*.dll) were NOT found.");
+                : "No usable Openness assemblies found" + (CompiledAgainst != null ? $" (need Siemens.Engineering {CompiledAgainst})." : "."));
             lines.Add("Checked:");
             lines.AddRange((_checked ?? new List<string>()).Select(c => "  - " + c));
             if (_selectedDir == null)
@@ -77,8 +81,9 @@ namespace TiaMcp.Infrastructure
                 return null;
             }
 
-            Log.Info($"AssemblyResolve: loading {path}");
-            return Assembly.LoadFrom(path);
+            var loaded = Assembly.LoadFrom(path);
+            Log.Info($"AssemblyResolve: {args.Name} -> {path} ({loaded.GetName().Version})");
+            return loaded;
         }
 
         private static void EnsureSelected()
@@ -93,8 +98,18 @@ namespace TiaMcp.Infrastructure
                     if (string.IsNullOrWhiteSpace(candidate))
                         continue;
                     var dir = candidate.Trim().Trim('"');
-                    var ok = ContainsOpenness(dir);
-                    checkedList.Add($"{dir} -> {(ok ? "OK" : "no Siemens.Engineering*.dll")}");
+                    if (checkedList.Any(c => c.StartsWith(dir + " ->", StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    var version = OpennessVersion(dir);
+                    if (version == null)
+                    {
+                        checkedList.Add($"{dir} -> no Siemens.Engineering.dll");
+                        continue;
+                    }
+                    var expected = CompiledAgainst;
+                    var ok = expected == null || version == expected;
+                    checkedList.Add($"{dir} -> Siemens.Engineering {version}" +
+                                    (ok ? " OK" : $" (skipped: server was built against {expected})"));
                     if (ok)
                     {
                         _selectedDir = dir;
@@ -105,17 +120,35 @@ namespace TiaMcp.Infrastructure
             }
         }
 
-        private static bool ContainsOpenness(string dir)
+        /// <summary>
+        /// Assembly version of Siemens.Engineering the server references, or null for a build against the
+        /// compile-only stub (version 1.0.0.0), where any installed version is accepted.
+        /// </summary>
+        public static Version? CompiledAgainst
+        {
+            get
+            {
+                var reference = typeof(OpennessResolver).Assembly.GetReferencedAssemblies()
+                    .FirstOrDefault(a => string.Equals(a.Name, "Siemens.Engineering", StringComparison.OrdinalIgnoreCase));
+                if (reference?.Version == null || reference.Version == new Version(1, 0, 0, 0))
+                    return null;
+                return reference.Version;
+            }
+        }
+
+        /// <summary>Assembly version of Siemens.Engineering.dll in a folder (read without loading it), or null.</summary>
+        private static Version? OpennessVersion(string dir)
         {
             try
             {
-                return Directory.Exists(dir)
-                       && (File.Exists(Path.Combine(dir, "Siemens.Engineering.dll"))
-                           || File.Exists(Path.Combine(dir, "Siemens.Engineering.Base.dll")));
+                var path = Path.Combine(dir, "Siemens.Engineering.dll");
+                if (!File.Exists(path))
+                    return null;
+                return AssemblyName.GetAssemblyName(path).Version;
             }
             catch
             {
-                return false;
+                return null;
             }
         }
 
@@ -167,7 +200,8 @@ namespace TiaMcp.Infrastructure
                     using var publicApi = openness.OpenSubKey(versionName + @"\PublicAPI");
                     if (publicApi == null)
                         continue;
-                    foreach (var apiVersion in publicApi.GetSubKeyNames())
+                    // 20.x first; older API versions (17.0.0.0 ...) are listed too and are skipped by the version check.
+                    foreach (var apiVersion in publicApi.GetSubKeyNames().OrderByDescending(n => n, StringComparer.Ordinal))
                     {
                         using var apiKey = publicApi.OpenSubKey(apiVersion);
                         if (apiKey == null)

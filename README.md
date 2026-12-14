@@ -20,6 +20,8 @@ Prywatny serwer MCP (stdio) dla **Siemens TIA Portal V20** (Openness). Dzięki n
 4. rejestru z katalogiem instalacji TIA Portal V20,
 5. `C:\Program Files\Siemens\Automation\Portal V20\PublicAPI\V20[\net48]`.
 
+Folder jest przyjmowany tylko wtedy, gdy jego `Siemens.Engineering.dll` ma **tę samą wersję zestawu, z którą serwer był budowany** (V20). TIA instaluje też starsze API (`PublicAPI\V17`, `V18`, `V19`) i rejestr je wszystkie wymienia; serwer je pomija. `tia_status` pokazuje, które foldery sprawdził i z którego ładuje.
+
 ## Instalacja
 
 ```powershell
@@ -72,7 +74,7 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
 | `list_hardware(device?)` | Drzewo sprzętu: urządzenia, rack, CPU, moduły, interfejsy z pozycją, numerem MLFB, FW, adresami I/O, IP i nazwą PROFINET. Każda linia kończy się ścieżką elementu |
 | `get_hw_attributes(path, target?, index?)` | Wszystkie atrybuty Openness elementu, węzła sieciowego (`target=node`) albo zakresu adresów (`target=address`) |
-| `search_hw_catalog(filter)` | Szukanie w katalogu sprzętu po numerze zamówieniowym lub nazwie, zwraca `TypeIdentifier` |
+| `build_type_identifier(order_number, firmware?)` | Składa `TypeIdentifier` z MLFB i firmware: `6ES7512-1DK01-0AB0` + `V2.9` → `OrderNumber:6ES7 512-1DK01-0AB0/V2.9`. Sprawdza tylko format; Openness nie ma wyszukiwarki katalogu |
 | `set_hw_attribute(path, attribute, value, target?, index?)` | Zmiana atrybutu, np. IP (`node`, `Address`), maska (`SubnetMask`), nazwa PROFINET (`PnDeviceName`), adres startowy I/O (`address`, `StartAddress`), parametry modułu |
 | `plug_module(parent_path, type_identifier, name, position)` | Włożenie nowego modułu do slotu (`CanPlugNew` → `PlugNew`) |
 | `delete_hw_item(path, confirm_name)` | Usunięcie modułu albo całego urządzenia; `confirm_name` musi powtórzyć nazwę |
@@ -96,6 +98,8 @@ Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 - Jeden proces **.NET Framework 4.8 x64** z oficjalnym SDK [`ModelContextProtocol`](https://www.nuget.org/packages/ModelContextProtocol) 2.4.1 (ma wersję `netstandard2.0`, więc działa w net48). To prostsze niż ręczny JSON-RPC albo dwa procesy.
 - Wszystkie wywołania Openness idą przez jeden dedykowany wątek STA (`OpennessThread`), po kolei.
 - `stubs/Siemens.Engineering` to atrapa API (same deklaracje, bez kodu Siemensa) tylko do kompilacji na maszynie bez TIA. `build.ps1` jej nie używa: bez prawdziwych DLL-i build kończy się błędem.
+- **Atrapa musi zgadzać się z prawdziwym API.** Po każdej zmianie atrapy uruchom na komputerze z TIA V20:
+  `powershell -ExecutionPolicy Bypass -File scripts\audit-stub.ps1`. Narzędzie `tools/StubAudit` ładuje prawdziwy `Siemens.Engineering.dll` i sprawdza, że każdy typ i każda składowa atrapy istnieje tam z tą samą przestrzenią nazw, nazwą i sygnaturą. Bez TIA skrypt kończy się komunikatem SKIPPED.
 
 ```
 src/TiaMcp/
@@ -103,7 +107,8 @@ src/TiaMcp/
   Infrastructure/               opcje, logi, AssemblyResolve, wątek Openness
   Tia/                          sesja TIA, wyszukiwanie PLC, bloki, tagi, kompilacja
   Tools/TiaTools.cs             definicje narzędzi MCP
-scripts/                        check-env.ps1, build.ps1, smoke_test.py
+scripts/                        check-env.ps1, build.ps1, smoke_test.py, audit-stub.ps1
+tools/StubAudit/                porównanie atrapy z prawdziwym Siemens.Engineering.dll
 ```
 
 Punkt odniesienia: [Czarnak/tia-portal-mcp](https://github.com/Czarnak/tia-portal-mcp) (MIT, V21). Kod tutaj jest napisany od nowa i dużo prostszy.

@@ -102,7 +102,7 @@ def main():
         print("tools:", ", ".join(names))
         expected = {"tia_attach", "tia_open_project", "tia_status", "tia_save_project", "list_plcs", "list_blocks",
                     "export_block_scl", "import_scl", "compile", "list_tag_tables", "export_tag_table",
-                    "export_block_xml", "list_hardware", "get_hw_attributes", "search_hw_catalog", "set_hw_attribute",
+                    "export_block_xml", "list_hardware", "get_hw_attributes", "build_type_identifier", "set_hw_attribute",
                     "plug_module", "delete_hw_item", "create_device"}
         missing = expected - set(names)
         if missing:
@@ -122,6 +122,10 @@ def main():
             call("export_block_scl", dict(plc, block=args.block), expect_ok=True)
         call("list_tag_tables", plc, expect_ok=live or None)
         call("list_hardware", expect_ok=live or None)
+        r = call("build_type_identifier", {"order_number": "6ES7512-1DK01-0AB0", "firmware": "2.9"}, expect_ok=True)
+        if r and "OrderNumber:6ES7 512-1DK01-0AB0/V2.9" not in r["content"][0]["text"]:
+            failures.append("build_type_identifier: wrong result")
+        call("build_type_identifier", {"order_number": "nonsense"})
         if args.table:
             call("export_tag_table", dict(plc, table=args.table), expect_ok=True)
         if args.import_file:

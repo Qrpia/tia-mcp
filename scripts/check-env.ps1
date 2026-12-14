@@ -46,7 +46,8 @@ foreach ($sub in @('PublicAPI\V20\net48', 'PublicAPI\V20')) {
 if ($apiDir) {
   Ok "Openness assemblies: $apiDir"
   Get-ChildItem -Path $apiDir -Filter 'Siemens.Engineering*.dll' | ForEach-Object {
-    Info ("{0}  {1}" -f $_.Name, $_.VersionInfo.FileVersion)
+    $asmVer = try { [Reflection.AssemblyName]::GetAssemblyName($_.FullName).Version } catch { '?' }
+    Info ("{0}  file {1}  assembly {2}" -f $_.Name, $_.VersionInfo.FileVersion, $asmVer)
   }
 } else {
   Bad "Siemens.Engineering.dll not found under PublicAPI\V20: TIA Openness is not installed. Run the TIA V20 setup again, choose 'Modify' and select the 'TIA Openness' option"
