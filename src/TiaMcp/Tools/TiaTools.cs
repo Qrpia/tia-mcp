@@ -120,15 +120,32 @@ namespace TiaMcp.Tools
         [Description("Import SCL source text into a PLC: creates an external source from it and generates the blocks " +
                      "(existing blocks with the same name are replaced). Returns the generated blocks or the errors. " +
                      "Before the first write of the session the project is backed up and the backup path is returned. " +
-                     "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only.")]
+                     "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only. " +
+                     "PROTECTION: Program_Alarm texts are not part of an SCL source, so the import is REFUSED when it would replace an " +
+                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). Such blocks must be edited in TIA Portal.")]
         public Task<CallToolResult> ImportScl(
             [Description("Complete SCL source text (FUNCTION_BLOCK/FUNCTION/ORGANIZATION_BLOCK/DATA_BLOCK/TYPE ... END_...).")] string scl_text,
-            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
+            [Description("Continue when some replaced blocks could not be checked for Program_Alarm (e.g. they call LAD/FBD FBs). " +
+                         "Blocks with a confirmed Program_Alarm are always refused. Default false; set true only when the user says so.")] bool allow_unverified = false)
             => Run("import_scl", () =>
             {
                 var session = TiaSession.Current;
                 session.RequireWritable("import_scl");
                 var entry = ResolvePlc(plc);
+
+                var verdict = AlarmGuard.Check(entry, scl_text);
+                if (verdict.Confirmed.Count > 0)
+                    throw new ToolException(
+                        "Import REFUSED to protect Program_Alarm texts. These existing blocks use Program_Alarm, and regenerating them " +
+                        "from an SCL source would drop their alarm texts: " + string.Join("; ", verdict.Confirmed) + ". " +
+                        "Nothing was changed. Make this change in TIA Portal by hand (Claude can prepare the code).");
+                if (verdict.Unverified.Count > 0 && !allow_unverified)
+                    throw new ToolException(
+                        "Import REFUSED: could not verify that these blocks are free of Program_Alarm (no text source available): " +
+                        string.Join("; ", verdict.Unverified) + ". Nothing was changed. Ask the user; if they confirm there are no " +
+                        "Program_Alarm texts involved, call again with allow_unverified=true.");
+
                 var backup = session.EnsureBackup(out var created);
                 var result = BlockService.ImportScl(entry, scl_text);
 

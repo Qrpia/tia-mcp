@@ -65,7 +65,7 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `list_plcs` | Lista sterowników (PlcSoftware przez SoftwareContainer) |
 | `list_blocks(plc?)` | Drzewo bloków z folderami: nazwa, typ OB/FB/FC/DB, numer, język |
 | `export_block_scl(block, plc?, with_dependencies?)` | Źródło SCL bloku (`GenerateSource`). Blok podajesz jako nazwę, ścieżkę `Folder/Blok` albo `FB10` |
-| `import_scl(scl_text, plc?)` | Import źródła (`CreateFromFile` → `GenerateBlocksFromSource`), zwraca wygenerowane bloki albo błędy |
+| `import_scl(scl_text, plc?, allow_unverified?)` | Import źródła (`CreateFromFile` → `GenerateBlocksFromSource`), zwraca wygenerowane bloki albo błędy. Odmawia, gdy zastąpiłby blok z `Program_Alarm` |
 | `compile(plc?, include_info?)` | Kompilacja offline (`ICompilable`), błędy i ostrzeżenia ze ścieżką |
 | `list_tag_tables(plc?)` | Tabele tagów z liczbą tagów i stałych |
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
@@ -77,6 +77,7 @@ Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 
 - **`--read-only`** blokuje `import_scl` i `tia_save_project`. Domyślnie zapis jest włączony.
 - **Kopia przed pierwszym zapisem** w sesji: archiwum `.zap20` (`Project.Archive`) w folderze `tia-mcp-backups` obok folderu projektu. Gdy archiwum się nie uda, robiona jest kopia folderu projektu. Gdy i to się nie uda, zapis jest odrzucany. Ścieżka kopii jest zwracana w wyniku narzędzia. Inny folder ustawisz przez `--backup-dir`.
+- **Ochrona tekstów Program_Alarm.** Teksty alarmów nie są częścią źródła SCL, więc ponowne wygenerowanie istniejącego bloku ze źródła może je usunąć. Dlatego `import_scl` najpierw sprawdza każdy blok, który miałby zostać zastąpiony, oraz FB użyte w nim jako multiinstancje (i FB instancji DB). Jeśli któryś używa `Program_Alarm`, import jest **odrzucany** i nic się nie zmienia. Taką zmianę robisz ręcznie w TIA. Jeśli bloku nie da się sprawdzić (np. wywołuje FB w LAD/FBD, który nie ma źródła tekstowego), import też jest odrzucany, chyba że wprost na to pozwolisz (`allow_unverified=true`).
 - `import_scl` **nie zapisuje** projektu. Zmiany zapisujesz przez `tia_save_project` albo w TIA.
 - **stdout** to wyłącznie protokół MCP. Logi idą do stderr i do pliku `%LOCALAPPDATA%\tia-mcp\logs\tia-mcp-RRRRMMDD.log` (zmienisz przez `--log-file`).
 - Każdy wyjątek Openness wraca jako czytelny błąd narzędzia. Serwer się nie wywraca, a po zamknięciu TIA wystarczy ponownie `tia_attach`.
