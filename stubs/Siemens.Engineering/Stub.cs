@@ -100,7 +100,7 @@ namespace Siemens.Engineering
 
 namespace Siemens.Engineering.HW
 {
-    public abstract class HardwareObject : StubObject, IEngineeringServiceProvider
+    public abstract class HardwareObject : StubObject
     {
         public string Name => throw Stub.Fail();
         public DeviceItemComposition DeviceItems => throw Stub.Fail();
@@ -156,6 +156,7 @@ namespace Siemens.Engineering.HW.HardwareCatalog
         public string TypeIdentifier => throw Stub.Fail();
         public string Version => throw Stub.Fail();
     }
+}
 
 namespace Siemens.Engineering.SW
 {
