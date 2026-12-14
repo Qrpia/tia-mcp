@@ -90,8 +90,10 @@ namespace TiaMcp
                         "Start with tia_attach (running TIA Portal) or tia_open_project (.ap20). " +
                         "Read with list_plcs, list_blocks, export_block_scl, list_tag_tables, export_tag_table. " +
                         "Change code with import_scl, then compile, then tia_save_project. " +
-                        "Existing blocks with Program_Alarm cannot be replaced by import_scl or import_block_xml: both empty the alarm " +
-                        "texts on V20, so the server refuses; tell the user to change such blocks in TIA Portal by hand. " +
+                        "Program_Alarm: a block that declares Program_Alarm itself is refused by import_scl/import_block_xml, because " +
+                        "its alarm class and priority would reset (no V20 API keeps them); suggest editing it in TIA Portal or moving " +
+                        "the alarm into a small alarm FB called as multi-instance. Blocks that use alarms only through multi-instances " +
+                        "can be replaced: the server reads all alarm texts before, restores changed ones after, and reports LOST texts. " +
                         "Hardware: list_hardware, get_hw_attributes, set_hw_attribute, plug_module, delete_hw_item, create_device; " +
                         "TypeIdentifier = 'OrderNumber:<MLFB>/<firmware>' (search_hw_catalog or build_type_identifier). " +
                         "No download to the PLC and no online functions.";

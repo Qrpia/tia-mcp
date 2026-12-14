@@ -49,3 +49,38 @@ Record every result in the table at the end. A step counts as passed only when i
 | 4 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | passed | "Block 'FB_McpAlarmTest' [FB 1] already exists… Nothing was changed." |
 | 5 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | passed | malformed XML rejected: "not well-formed XML" |
 | 6 | | not run | |
+
+## Findings 2026-12-14 evening (TIA V20, BKU-HP, Projekt_Test, run with a separate probe tool)
+
+| Check | Result |
+|---|---|
+| Alarm text, class, priority in block XML, any ExportOptions (None/WithDefaults/WithReadOnly/both) | not present |
+| `Project.ExportProjectTexts(file, en-US, en-US)` | contains `<FormattedUserAlarmTextCategory>` rows, e.g. `Projekt_Test\PLC_1\Program blocks\FB_McpAlarmTest\alarm\Alarm text` = `MCP test alarm 42, value @1%d@` (type) and `...\DB_McpAlarmTest\alarm\Alarm text` (instance) |
+| `import_block_xml(overwrite=true)` of FB_McpAlarmTest | type and instance text empty afterwards |
+| `ImportProjectTexts` of the file exported BEFORE the import | instance text back; FB rows rejected ("cannot be processed"): the FB got new internal IDs |
+| Export current texts, copy old values by ViewPath, `ImportProjectTexts(file, true)` | both texts back, state Info (confirmed in TIA by Bartek) |
+| Alarm class "Acknowledgement" and priority set in FB_McpAlarmTest | reset to defaults by the import; not in any export, not in GetAttributeInfos of FB or instance member; no public V20 API |
+| `PlcAlarmTextProvider` (PlcSoftware service), IncludeAlarmClass | instance rows only: Location, Alarm name, Alarm class, texts per language |
+| Instance text "Instance override 99" + instance class "No Acknowledgement" set through `ImportInstanceTextsFromXlsx` on `DB_McpWrapTest` (`al1\alarm`, multi-instance of FB_AlarmWrap) | import OK |
+| Replace FB_McpWrapTest (calls FB_AlarmWrap as multi-instance) by XML, code change | wrapper texts and instance text + class unchanged |
+| Same, with an interface change (new static member) | instance text + class unchanged |
+
+## Steps for the new server build (alarm text snapshot/restore, Direct/Indirect rule)
+
+A new build attaches only after its Openness access prompt in TIA is confirmed (once per build).
+
+W1. `import_block_xml` of FB_McpWrapTest (alarms only through multi-instance) with a code change → allowed; report shows 0 LOST.
+W2. `import_block_xml` of FB_McpAlarmTest (declares Program_Alarm) → refused, names the block, nothing changed.
+W3. Same with `accept_alarm_settings_reset=true` → imported; report lists the FB type text and the DB_McpAlarmTest text as `restored`; check in TIA.
+W4. `import_scl` of `DATA_BLOCK "DB_McpWrapTest"` (regenerates the instance DB) → instance text and class `unchanged` or `restored`.
+W5. `import_scl` of FB_McpWrapTest with a code change → allowed, 0 LOST.
+W6. In TIA: FB_AlarmWrap still has class Acknowledgement and priority 7 after W1–W5.
+
+| Step | Run on | Result | Notes |
+|---|---|---|---|
+| W1 | | not run | |
+| W2 | | not run | |
+| W3 | | not run | |
+| W4 | | not run | |
+| W5 | | not run | |
+| W6 | | not run | |

@@ -126,10 +126,7 @@ namespace TiaMcp.Tools
 
         [McpServerTool(Name = "import_block_xml", Destructive = true)]
         [Description("Import one block from SimaticML XML (PlcBlockComposition.Import). Creates new blocks, or replaces an existing " +
-                     "one with overwrite=true. PROTECTION: tested on TIA V20, block XML does NOT carry Program_Alarm texts and replacing " +
-                     "a block through XML import empties them. The import is therefore REFUSED when it would replace an existing block " +
-                     "that uses Program_Alarm (directly, through a multi-instance FB, or when the XML itself declares one). Creating a new " +
-                     "block is always allowed. Does not compile. Backup before the first write; blocked with --read-only.")]
+                     "one with overwrite=true. " + AlarmProtectionText + " Backup before the first write; blocked with --read-only.")]
         public Task<CallToolResult> ImportBlockXml(
             [Description("Complete SimaticML document with exactly one block (as returned by export_block_xml). Alternatively use xml_path.")] string? xml_text = null,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
@@ -137,10 +134,16 @@ namespace TiaMcp.Tools
             [Description("Replace an existing block with the same name (ImportOptions.Override). Default false.")] bool overwrite = false,
             [Description("Path of an XML file to import instead of xml_text (e.g. one written by export_block_xml with path).")] string? xml_path = null,
             [Description("Continue when the replaced block could not be checked for Program_Alarm (e.g. it uses LAD/FBD FBs). " +
-                         "Blocks with a confirmed Program_Alarm are always refused. Default false; set true only when the user says so.")] bool allow_unverified = false)
+                         "Default false; set true only when the user says so.")] bool allow_unverified = false,
+            [Description(AcceptResetText)] bool accept_alarm_settings_reset = false)
         {
             string? xml = null;
-            return Write("import_block_xml", () => BlockService.ImportXml(ResolvePlc(plc), xml!, group, overwrite), validate: () =>
+            var alarmsInvolved = false;
+            return Write("import_block_xml", () =>
+            {
+                var entry = ResolvePlc(plc);
+                return WithAlarmTexts(entry, alarmsInvolved, () => BlockService.ImportXml(entry, xml!, group, overwrite));
+            }, validate: () =>
             {
                 // Everything here runs before the backup: a refused import must not touch the project.
                 if (!string.IsNullOrWhiteSpace(xml_path))
@@ -162,22 +165,75 @@ namespace TiaMcp.Tools
                 if (!overwrite)
                     return; // ImportXml refuses with its own message
 
-                var reasons = new List<string>();
-                if (info.ProgramAlarmMembers.Count > 0)
-                    reasons.Add($"{info.Name} (the XML declares Program_Alarm: {string.Join(", ", info.ProgramAlarmMembers)})");
                 var verdict = AlarmGuard.CheckBlocks(entry, new[] { info.Name });
-                reasons.AddRange(verdict.Confirmed);
-                if (reasons.Count > 0)
-                    throw new ToolException(
-                        "Import REFUSED to protect Program_Alarm texts. Tested on TIA V20: block XML does not contain the alarm texts, " +
-                        "and replacing the block through XML import leaves them EMPTY. Affected: " + string.Join("; ", reasons.Distinct()) + ". " +
-                        "Nothing was changed. Change this block in TIA Portal by hand, or ask the user how to proceed.");
-                if (verdict.Unverified.Count > 0 && !allow_unverified)
-                    throw new ToolException(
-                        "Import REFUSED: could not verify that this block is free of Program_Alarm: " + string.Join("; ", verdict.Unverified) +
-                        ". Nothing was changed. Ask the user; if they confirm there are no Program_Alarm texts involved, call again with " +
-                        "allow_unverified=true.");
+                if (info.ProgramAlarmMembers.Count > 0)
+                {
+                    var label = $"{info.Name} (the XML declares Program_Alarm: {string.Join(", ", info.ProgramAlarmMembers)})";
+                    verdict.Direct.Add(label);
+                    verdict.Confirmed.Add(label);
+                }
+                alarmsInvolved = CheckAlarmVerdict(verdict, allow_unverified, accept_alarm_settings_reset);
             });
+        }
+
+        private const string AlarmProtectionText =
+            "PROGRAM_ALARM PROTECTION (tested on TIA V20): SCL sources and block XML carry no Program_Alarm texts, class or priority, " +
+            "so replacing a block resets them. (1) A block that DECLARES Program_Alarm itself is REFUSED: the alarm class and priority set " +
+            "in it cannot be kept by any V20 API. Recommended pattern: keep each Program_Alarm in a small alarm FB that is never replaced " +
+            "(class/priority set there) and call it as multi-instance from the logic FBs. Override only with accept_alarm_settings_reset=true " +
+            "when the user agrees. (2) A block that uses Program_Alarm only through multi-instance FBs, or an instance DB, is allowed: all " +
+            "alarm texts (type and instance, every language) and instance alarm classes are read before the import, the PLC is compiled " +
+            "after it, and every changed text is written back and reported (restored / LOST).";
+
+        private const string AcceptResetText =
+            "Replace a block that declares Program_Alarm itself although its alarm class and priority will be reset to the defaults " +
+            "(texts are still restored). Default false; set true only when the user agrees to set class/priority again in TIA Portal.";
+
+        /// <summary>Applies the Program_Alarm rules; returns true when alarm texts must be snapshot and restored.</summary>
+        private static bool CheckAlarmVerdict(AlarmGuard.Verdict verdict, bool allowUnverified, bool acceptReset)
+        {
+            if (verdict.Direct.Count > 0 && !acceptReset)
+                throw new ToolException(
+                    "Import REFUSED: these blocks declare Program_Alarm themselves: " + string.Join("; ", verdict.Direct.Distinct()) + ". " +
+                    "Replacing them resets the alarm class and priority set in the block, and TIA Portal V20 Openness has no way to read " +
+                    "or restore them (texts could be restored). Nothing was changed. Options: change the block in TIA Portal by hand; or " +
+                    "move each Program_Alarm into a small alarm FB that is never replaced and call it as multi-instance (then this block " +
+                    "can be edited here); or, only if the user agrees to set class/priority again, call with accept_alarm_settings_reset=true.");
+            if (verdict.Unverified.Count > 0 && !allowUnverified)
+                throw new ToolException(
+                    "Import REFUSED: could not verify that these blocks are free of Program_Alarm (no text source available): " +
+                    string.Join("; ", verdict.Unverified) + ". Nothing was changed. Ask the user; if they confirm there are no " +
+                    "Program_Alarm blocks involved, call again with allow_unverified=true.");
+            return verdict.Confirmed.Count > 0 || verdict.Unverified.Count > 0;
+        }
+
+        /// <summary>
+        /// Runs an import. When alarms are involved: snapshot of all alarm texts before, compile of the PLC after
+        /// (TIA does not export texts of inconsistent blocks), restore of changed texts and a report.
+        /// </summary>
+        private static string WithAlarmTexts(PlcEntry entry, bool alarmsInvolved, Func<string> import)
+        {
+            if (!alarmsInvolved)
+                return import();
+            var project = TiaSession.Current.RequireProject();
+            var before = AlarmTexts.Take(project, entry);
+            var text = import();
+            var sb = new StringBuilder(text.TrimEnd());
+            sb.AppendLine();
+            try
+            {
+                var compile = entry.Software.GetService<Siemens.Engineering.Compiler.ICompilable>()?.Compile();
+                if (compile != null)
+                    sb.AppendLine($"PLC {entry.Name} compiled for the alarm text check: {compile.State} (errors: {compile.ErrorCount}, " +
+                                  $"warnings: {compile.WarningCount}). Run compile for the details.");
+                sb.AppendLine(AlarmTexts.RestoreAndReport(project, entry, before));
+            }
+            catch (Exception ex) when (!(ErrorFormatter.Unwrap(ex).GetType().Name == "EngineeringObjectDisposedException"))
+            {
+                sb.AppendLine("!!! Alarm text check/restore FAILED: " + ErrorFormatter.Unwrap(ex).Message +
+                              ". Do not assume the alarm texts were kept; check them in TIA Portal.");
+            }
+            return sb.ToString().TrimEnd();
         }
 
         [McpServerTool(Name = "list_tag_tables", ReadOnly = true, Idempotent = true)]
@@ -200,47 +256,39 @@ namespace TiaMcp.Tools
                      "(existing blocks with the same name are replaced). Returns the generated blocks or the errors. " +
                      "Before the first write of the session the project is backed up and the backup path is returned. " +
                      "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only. " +
-                     "PROTECTION: Program_Alarm texts are not part of an SCL source, so the import is REFUSED when it would replace an " +
-                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). import_block_xml refuses " +
-                     "such blocks too.")]
+                     AlarmProtectionText)]
         public Task<CallToolResult> ImportScl(
             [Description("Complete SCL source text (FUNCTION_BLOCK/FUNCTION/ORGANIZATION_BLOCK/DATA_BLOCK/TYPE ... END_...).")] string scl_text,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
             [Description("Continue when some replaced blocks could not be checked for Program_Alarm (e.g. they call LAD/FBD FBs). " +
-                         "Blocks with a confirmed Program_Alarm are always refused. Default false; set true only when the user says so.")] bool allow_unverified = false)
+                         "Default false; set true only when the user says so.")] bool allow_unverified = false,
+            [Description(AcceptResetText)] bool accept_alarm_settings_reset = false)
             => Run("import_scl", () =>
             {
                 var session = TiaSession.Current;
                 session.RequireWritable("import_scl");
                 var entry = ResolvePlc(plc);
 
-                var verdict = AlarmGuard.Check(entry, scl_text);
-                if (verdict.Confirmed.Count > 0)
-                    throw new ToolException(
-                        "Import REFUSED to protect Program_Alarm texts. These existing blocks use Program_Alarm, and regenerating them " +
-                        "from an SCL source would drop their alarm texts: " + string.Join("; ", verdict.Confirmed) + ". " +
-                        "Nothing was changed. The XML route does not help either (tested on V20: block XML does not carry alarm texts). " +
-                        "Change this block in TIA Portal by hand, or ask the user how to proceed.");
-                if (verdict.Unverified.Count > 0 && !allow_unverified)
-                    throw new ToolException(
-                        "Import REFUSED: could not verify that these blocks are free of Program_Alarm (no text source available): " +
-                        string.Join("; ", verdict.Unverified) + ". Nothing was changed. Ask the user; if they confirm there are no " +
-                        "Program_Alarm texts involved, call again with allow_unverified=true.");
+                var alarmsInvolved = CheckAlarmVerdict(AlarmGuard.Check(entry, scl_text), allow_unverified, accept_alarm_settings_reset);
 
                 var backup = session.EnsureBackup(out var created);
-                var result = BlockService.ImportScl(entry, scl_text);
+                BlockService.ImportResult? result = null;
+                var report = WithAlarmTexts(entry, alarmsInvolved, () =>
+                {
+                    result = BlockService.ImportScl(entry, scl_text);
+                    if (!result.Success)
+                        throw new ToolException(BackupLine(backup, created) + Environment.NewLine +
+                                                "Import FAILED. TIA Portal reported:" + Environment.NewLine + result.Message);
+                    var lines = new StringBuilder();
+                    lines.AppendLine($"Import OK into PLC {entry.Name}.");
+                    if (result.Blocks.Count > 0)
+                        lines.AppendLine("Generated/updated blocks: " + string.Join(", ", result.Blocks));
+                    return lines.ToString();
+                });
 
                 var sb = new StringBuilder();
                 sb.AppendLine(BackupLine(backup, created));
-                if (!result.Success)
-                {
-                    sb.AppendLine("Import FAILED. TIA Portal reported:");
-                    sb.AppendLine(result.Message);
-                    throw new ToolException(sb.ToString().TrimEnd());
-                }
-                sb.AppendLine($"Import OK into PLC {entry.Name}.");
-                if (result.Blocks.Count > 0)
-                    sb.AppendLine("Generated/updated blocks: " + string.Join(", ", result.Blocks));
+                sb.AppendLine(report);
                 sb.AppendLine("Next: run compile to check the program, then tia_save_project to keep the change.");
                 return sb.ToString().TrimEnd();
             }, writes: true);

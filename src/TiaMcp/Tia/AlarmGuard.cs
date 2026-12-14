@@ -8,9 +8,11 @@ using TiaMcp.Infrastructure;
 namespace TiaMcp.Tia
 {
     /// <summary>
-    /// Protects Program_Alarm texts. Alarm texts are not part of an SCL source, so regenerating an existing
-    /// block from source can drop them. Before import_scl replaces existing blocks, this guard checks each of
-    /// them (and the FBs they use as multi-instances) for Program_Alarm and refuses the import if found.
+    /// Finds the Program_Alarm blocks an import would replace. Alarm texts, class and priority are not part of
+    /// an SCL source or of block XML (tested on V20), so replacing such a block resets them. Texts can be restored
+    /// (AlarmTexts); the class and priority set in the FB that declares the Program_Alarm cannot. The guard
+    /// therefore tells apart blocks that declare Program_Alarm themselves (Direct) from blocks that only use an
+    /// FB with Program_Alarm as multi-instance or are its instance DB (Indirect).
     /// </summary>
     public static class AlarmGuard
     {
@@ -26,6 +28,14 @@ namespace TiaMcp.Tia
         {
             /// <summary>Existing blocks that use Program_Alarm (directly or through a multi-instance).</summary>
             public List<string> Confirmed = new List<string>();
+
+            /// <summary>Blocks that declare Program_Alarm themselves: replacing them resets the alarm class and
+            /// priority set in the block (no V20 API can keep them). Subset of Confirmed.</summary>
+            public List<string> Direct = new List<string>();
+
+            /// <summary>Blocks that see Program_Alarm only through a multi-instance FB or as instance DB:
+            /// the alarm type settings stay in the other FB; only texts can change and they are restored.</summary>
+            public List<string> Indirect = new List<string>();
 
             /// <summary>Blocks that could not be checked (e.g. LAD/FBD blocks have no text source).</summary>
             public List<string> Unverified = new List<string>();
@@ -56,7 +66,11 @@ namespace TiaMcp.Tia
                 var trail = new List<string>();
                 var r = Inspect(plc, existing, index, cache, 0, trail);
                 if (r == Result.HasAlarm)
-                    verdict.Confirmed.Add(trail.Count > 0 ? $"{name} (via {string.Join(" -> ", trail)})" : name);
+                {
+                    var label = trail.Count > 0 ? $"{name} (via {string.Join(" -> ", trail)})" : name;
+                    verdict.Confirmed.Add(label);
+                    (trail.Count > 0 ? verdict.Indirect : verdict.Direct).Add(label);
+                }
                 else if (r == Result.Unknown)
                     verdict.Unverified.Add(trail.Count > 0 ? $"{name} (cannot read {string.Join(" -> ", trail)})" : name);
             }

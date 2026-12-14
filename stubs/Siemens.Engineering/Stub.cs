@@ -76,7 +76,28 @@ namespace Siemens.Engineering
         public Project Open(FileInfo path) => throw Stub.Fail();
     }
 
-    public abstract class Project : StubObject
+    // Verified by reflection on PublicAPI\V20 2026-12-14: ExportProjectTexts/ImportProjectTexts/LanguageSettings
+    // are declared on ProjectBase.
+    public abstract class ProjectBase : StubObject
+    {
+        public LanguageSettings LanguageSettings => throw Stub.Fail();
+        public void ExportProjectTexts(FileInfo path, CultureInfo sourceLanguage, CultureInfo targetLanguage) => throw Stub.Fail();
+        public ProjectTextResult ImportProjectTexts(FileInfo path, bool updateSourceLanguage) => throw Stub.Fail();
+    }
+    public abstract class ProjectTextResult : StubObject
+    {
+        public FileInfo Path => throw Stub.Fail();
+        public ProjectTextResultState State => throw Stub.Fail();
+    }
+    public enum ProjectTextResultState { Info = 0, Warning = 1, Error = 2 }
+    public abstract class LanguageSettings : StubObject
+    {
+        public LanguageAssociation ActiveLanguages => throw Stub.Fail();
+        public Language ReferenceLanguage => throw Stub.Fail();
+    }
+    public abstract class LanguageAssociation : StubList<Language> { }
+
+    public abstract class Project : ProjectBase
     {
         public string Name => throw Stub.Fail();
         public FileInfo Path => throw Stub.Fail();
@@ -264,6 +285,24 @@ namespace Siemens.Engineering.SW.Tags
     public abstract class PlcTagTableSystemGroup : PlcTagTableGroup { }
     public abstract class PlcTagTableUserGroup : PlcTagTableGroup { }
     public abstract class PlcTagTableUserGroupComposition : StubList<PlcTagTableUserGroup> { }
+}
+
+namespace Siemens.Engineering.SW.Alarm
+{
+    // Verified by reflection on PublicAPI\V20 2026-12-14; obtained with PlcSoftware.GetService<PlcAlarmTextProvider>()
+    // (tested live). Covers alarm texts and the alarm class of INSTANCES only, no priority.
+    [Flags] public enum PlcAlarmTextXlsxExportOption { None = 0, IncludeInfoText = 1, IncludeAdditionalTexts = 2, IncludeAlarmClass = 4 }
+    public enum PlcAlarmTextXlsxResultState { OK = 0, Warning = 1, Error = 2 }
+    public abstract class PlcAlarmTextXlsxResult : StubObject
+    {
+        public FileInfo LogFilePath => throw Stub.Fail();
+        public PlcAlarmTextXlsxResultState State => throw Stub.Fail();
+    }
+    public abstract class PlcAlarmTextProvider : StubObject, IEngineeringService
+    {
+        public PlcAlarmTextXlsxResult ExportInstanceTextsToXlsx(FileInfo path, IEnumerable<Language> languages, PlcAlarmTextXlsxExportOption options) => throw Stub.Fail();
+        public PlcAlarmTextXlsxResult ImportInstanceTextsFromXlsx(FileInfo path, IEnumerable<Language> languages) => throw Stub.Fail();
+    }
 }
 
 namespace Siemens.Engineering.Compiler

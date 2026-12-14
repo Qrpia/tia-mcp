@@ -326,18 +326,10 @@ namespace TiaMcp.Tia
                 var after = SimaticMl.Texts(afterDoc);
                 var incoming = SimaticMl.Texts(incomingDoc);
 
+                // Program_Alarm texts are not in block XML on V20; they are checked through the project texts
+                // (AlarmTexts, called by the tool) and reported below this text.
                 if (alarmMembers.Count > 0)
-                {
-                    var alarm = SimaticMl.Compare(before, incoming, after, k => SimaticMl.IsAlarmKey(k, alarmMembers));
-                    sb.AppendLine(SimaticMl.Format(alarm, $"Program_Alarm texts ({string.Join(", ", alarmMembers)}):"));
-                    if (alarm.Lost.Count + alarm.Intended.Count + alarm.Unchanged.Count == 0)
-                        sb.AppendLine("  !!! No alarm text was found in the XML for these Program_Alarm instances, so their texts could NOT be verified. " +
-                                      "Check them in TIA Portal.");
-                }
-                else
-                {
-                    sb.AppendLine("No Program_Alarm in this block.");
-                }
+                    sb.AppendLine($"Program_Alarm declared in this block: {string.Join(", ", alarmMembers)}.");
 
                 var other = SimaticMl.Compare(before, incoming, after, k => !SimaticMl.IsAlarmKey(k, alarmMembers));
                 if (other.Lost.Count > 0)
