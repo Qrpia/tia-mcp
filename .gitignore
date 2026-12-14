@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+artifacts/
+*.log
+# Siemens assemblies must never be committed
+Siemens.Engineering*.dll

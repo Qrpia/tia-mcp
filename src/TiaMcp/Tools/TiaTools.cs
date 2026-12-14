@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using TiaMcp.Infrastructure;
+using TiaMcp.Tia;
+
+namespace TiaMcp.Tools
+{
+    /// <summary>
+    /// MCP tools. Every body runs on the Openness thread; every exception becomes a readable tool error,
+    /// so a failing Openness call never takes the server down.
+    /// Methods here must not touch Siemens types outside the lambdas passed to Run.
+    /// </summary>
+    [McpServerToolType]
+    public sealed class TiaTools
+    {
+        private readonly OpennessThread _openness;
+
+        public TiaTools(OpennessThread openness)
+        {
+            _openness = openness;
+        }
+
+        // ---------------------------------------------------------------- connection
+
+        [McpServerTool(Name = "tia_attach", ReadOnly = true, Idempotent = true)]
+        [Description("Attach to a running TIA Portal V20 (TiaPortal.GetProcesses -> Attach) and return the open project. " +
+                     "On the very first attach TIA Portal shows an access prompt that the user must confirm.")]
+        public Task<CallToolResult> TiaAttach(
+            [Description("Optional TIA Portal process id when more than one TIA Portal with a project is running.")] int? process_id = null)
+            => Run("tia_attach", () => TiaSession.Current.Attach(process_id));
+
+        [McpServerTool(Name = "tia_open_project", ReadOnly = true)]
+        [Description("Open a TIA Portal V20 project (*.ap20). Uses the attached TIA Portal if there is one without a project; " +
+                     "otherwise starts TIA Portal in the background (takes about a minute).")]
+        public Task<CallToolResult> TiaOpenProject(
+            [Description("Full path to the .ap20 file.")] string path,
+            [Description("Start TIA Portal with its window visible (only when no TIA Portal is connected). Default false.")] bool with_ui = false)
+            => Run("tia_open_project", () => TiaSession.Current.OpenProject(path, with_ui));
+
+        [McpServerTool(Name = "tia_status", ReadOnly = true, Idempotent = true)]
+        [Description("Show the connection state: attached or started TIA Portal, open project, write mode and the backup of this session.")]
+        public Task<CallToolResult> TiaStatus()
+        {
+            if (OpennessResolver.SelectedDirectory == null)
+                return Task.FromResult(Result("Not connected." + Environment.NewLine + OpennessResolver.Diagnostics(), isError: false));
+            return Run("tia_status", () => TiaSession.Current.Status() + Environment.NewLine + OpennessResolver.Diagnostics());
+        }
+
+        [McpServerTool(Name = "tia_save_project", Destructive = false)]
+        [Description("Save the open project (Project.Save). Blocked with --read-only.")]
+        public Task<CallToolResult> TiaSaveProject()
+            => Run("tia_save_project", () =>
+            {
+                var session = TiaSession.Current;
+                session.RequireWritable("tia_save_project");
+                var backup = session.EnsureBackup(out var created);
+                return session.Save() + Environment.NewLine + BackupLine(backup, created);
+            });
+
+        // ---------------------------------------------------------------- read
+
+        [McpServerTool(Name = "list_plcs", ReadOnly = true, Idempotent = true)]
+        [Description("List the PLCs of the open project (PlcSoftware found through SoftwareContainer).")]
+        public Task<CallToolResult> ListPlcs()
+            => Run("list_plcs", () =>
+            {
+                var project = TiaSession.Current.RequireProject();
+                var plcs = PlcLocator.FindAll(project);
+                if (plcs.Count == 0)
+                    return $"Project '{project.Name}' contains no PLC.";
+                var sb = new StringBuilder();
+                sb.AppendLine($"PLCs in project '{project.Name}':");
+                foreach (var p in plcs)
+                    sb.AppendLine($"  {p.Name}  (device: {p.DevicePath}, CPU: {p.DeviceItemName})");
+                return sb.ToString().TrimEnd();
+            });
+
+        [McpServerTool(Name = "list_blocks", ReadOnly = true, Idempotent = true)]
+        [Description("Tree of the program blocks of a PLC with their folders: name, type (OB/FB/FC/DB), number, language.")]
+        public Task<CallToolResult> ListBlocks(
+            [Description("PLC name (or device name). May be omitted when the project has one PLC.")] string? plc = null)
+            => Run("list_blocks", () => BlockService.ListBlocks(ResolvePlc(plc)));
+
+        [McpServerTool(Name = "export_block_scl", ReadOnly = true, Idempotent = true)]
+        [Description("Generate the text source of a block (PlcExternalSourceSystemGroup.GenerateSource) and return it. " +
+                     "Works for SCL, STL and data blocks; not for LAD/FBD/GRAPH.")]
+        public Task<CallToolResult> ExportBlockScl(
+            [Description("Block name, folder path like 'Motors/FB_Motor', or type+number like 'FB10'.")] string block,
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
+            [Description("Also include the blocks/types this block depends on. Default false.")] bool with_dependencies = false)
+            => Run("export_block_scl", () =>
+            {
+                var entry = ResolvePlc(plc);
+                var b = BlockService.FindBlock(entry, block);
+                return BlockService.ExportSource(entry, b, with_dependencies);
+            });
+
+        [McpServerTool(Name = "list_tag_tables", ReadOnly = true, Idempotent = true)]
+        [Description("List the PLC tag tables of a PLC with the number of tags and constants.")]
+        public Task<CallToolResult> ListTagTables(
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            => Run("list_tag_tables", () => TagService.ListTagTables(ResolvePlc(plc)));
+
+        [McpServerTool(Name = "export_tag_table", ReadOnly = true, Idempotent = true)]
+        [Description("Return a tag table as a readable table: name, data type, address, comment (plus user constants).")]
+        public Task<CallToolResult> ExportTagTable(
+            [Description("Tag table name or folder path, e.g. 'Default tag table'.")] string table,
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            => Run("export_tag_table", () => TagService.ExportTagTable(ResolvePlc(plc), table));
+
+        // ---------------------------------------------------------------- write / compile
+
+        [McpServerTool(Name = "import_scl", Destructive = true)]
+        [Description("Import SCL source text into a PLC: creates an external source from it and generates the blocks " +
+                     "(existing blocks with the same name are replaced). Returns the generated blocks or the errors. " +
+                     "Before the first write of the session the project is backed up and the backup path is returned. " +
+                     "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only.")]
+        public Task<CallToolResult> ImportScl(
+            [Description("Complete SCL source text (FUNCTION_BLOCK/FUNCTION/ORGANIZATION_BLOCK/DATA_BLOCK/TYPE ... END_...).")] string scl_text,
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            => Run("import_scl", () =>
+            {
+                var session = TiaSession.Current;
+                session.RequireWritable("import_scl");
+                var entry = ResolvePlc(plc);
+                var backup = session.EnsureBackup(out var created);
+                var result = BlockService.ImportScl(entry, scl_text);
+
+                var sb = new StringBuilder();
+                sb.AppendLine(BackupLine(backup, created));
+                if (!result.Success)
+                {
+                    sb.AppendLine("Import FAILED. TIA Portal reported:");
+                    sb.AppendLine(result.Message);
+                    throw new ToolException(sb.ToString().TrimEnd());
+                }
+                sb.AppendLine($"Import OK into PLC {entry.Name}.");
+                if (result.Blocks.Count > 0)
+                    sb.AppendLine("Generated/updated blocks: " + string.Join(", ", result.Blocks));
+                sb.AppendLine("Next: run compile to check the program, then tia_save_project to keep the change.");
+                return sb.ToString().TrimEnd();
+            }, writes: true);
+
+        [McpServerTool(Name = "compile", ReadOnly = false, Idempotent = true)]
+        [Description("Compile the software of a PLC (ICompilable) offline and return errors and warnings with their location.")]
+        public Task<CallToolResult> Compile(
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
+            [Description("Also list informational messages. Default false.")] bool include_info = false)
+            => Run("compile", () => CompileService.Compile(ResolvePlc(plc), include_info));
+
+        // ---------------------------------------------------------------- plumbing
+
+        private static PlcEntry ResolvePlc(string? plc) =>
+            PlcLocator.Resolve(TiaSession.Current.RequireProject(), plc);
+
+        private static string BackupLine(string backup, bool created) =>
+            created ? $"Backup created before the first write: {backup}" : $"Backup of this session: {backup}";
+
+        private async Task<CallToolResult> Run(string tool, Func<string> body, bool writes = false)
+        {
+            var started = DateTime.UtcNow;
+            Log.Info($"tool {tool}: start");
+            if (OpennessResolver.SelectedDirectory == null)
+            {
+                // Fail before any Siemens type is touched.
+                var diagnostics = OpennessResolver.Diagnostics();
+                Log.Warn($"tool {tool}: Openness not available");
+                return Result("TIA Portal V20 Openness is not available on this computer." + Environment.NewLine + diagnostics, isError: true);
+            }
+            try
+            {
+                var text = await _openness.Run(body).ConfigureAwait(false);
+                Log.Info($"tool {tool}: ok ({(DateTime.UtcNow - started).TotalSeconds:0.0}s)");
+                return Result(text, isError: false);
+            }
+            catch (Exception ex)
+            {
+                var message = ErrorFormatter.Format(ex, out var sessionLost);
+                if (sessionLost)
+                {
+                    try { await _openness.Run(() => { TiaSession.Current.Reset(); return true; }).ConfigureAwait(false); }
+                    catch { /* best effort */ }
+                }
+                if (ErrorFormatter.Unwrap(ex) is ToolException)
+                    Log.Warn($"tool {tool}: {message}");
+                else
+                    Log.Error($"tool {tool} failed", ex);
+                return Result(message, isError: true);
+            }
+        }
+
+        private static CallToolResult Result(string text, bool isError) => new CallToolResult
+        {
+            IsError = isError,
+            Content = new List<ContentBlock> { new TextContentBlock { Text = text } },
+        };
+    }
+}

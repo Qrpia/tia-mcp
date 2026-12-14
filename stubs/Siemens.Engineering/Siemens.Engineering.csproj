@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    COMPILE-ONLY STUB of the small part of the TIA Portal Openness API that TiaMcp uses.
+    It contains no Siemens code; every member throws. It exists so the project builds on a machine
+    without TIA Portal (CI, Linux). On a machine with TIA Portal V20 the real DLLs are used instead.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Siemens.Engineering</AssemblyName>
+    <RootNamespace>Siemens.Engineering</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0067</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

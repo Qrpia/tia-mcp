@@ -1,0 +1,100 @@
+# tia-mcp
+
+Prywatny serwer MCP (stdio) dla **Siemens TIA Portal V20** (Openness). Dzięki niemu Claude Code może czytać i poprawiać kod PLC (SCL, S7-1500) w projekcie TIA. Serwer pracuje wyłącznie **offline na projekcie**: nie robi downloadu na PLC i nie używa funkcji online.
+
+> Status: wersja 0.1. Kod buduje się i przechodzi test protokołu MCP. Testy na prawdziwym TIA Portal V20 jeszcze przed nami.
+
+## Wymagania
+
+- Windows 10/11 x64
+- TIA Portal V20 (STEP 7 Professional) z opcją **TIA Openness**
+- Twój użytkownik Windows w lokalnej grupie **„Siemens TIA Openness”** (po dodaniu trzeba się wylogować i zalogować)
+- .NET Framework 4.8 (jest w Windows 10/11) oraz **.NET SDK 8+** do budowania: `winget install Microsoft.DotNet.SDK.8`
+- Claude Code (`claude`)
+
+`Siemens.Engineering*.dll` **nie są** w repo ani w katalogu wynikowym. Przy budowaniu są brane z instalacji TIA, a przy uruchomieniu ładowane przez `AssemblyResolve` z:
+
+1. `%TiaPublicApiDir%` (folder z DLL-ami),
+2. `%TiaPortalLocation%\PublicAPI\V20[\net48]`,
+3. rejestru `HKLM\SOFTWARE\Siemens\Automation\Openness\20.*\PublicAPI\*`,
+4. rejestru z katalogiem instalacji TIA Portal V20,
+5. `C:\Program Files\Siemens\Automation\Portal V20\PublicAPI\V20[\net48]`.
+
+## Instalacja
+
+```powershell
+git clone https://github.com/Qrpia/tia-mcp.git
+cd tia-mcp
+
+# 1. sprawdź środowisko (niczego nie zmienia)
+powershell -ExecutionPolicy Bypass -File scripts\check-env.ps1
+
+# 2. zbuduj (Release x64, wynik w artifacts\TiaMcp)
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+
+# 3. zarejestruj w Claude Code (dla wszystkich Twoich projektów)
+claude mcp add tia --scope user -- "C:\sciezka\do\tia-mcp\artifacts\TiaMcp\TiaMcp.exe"
+# wariant tylko do odczytu:
+claude mcp add tia-ro --scope user -- "C:\sciezka\do\tia-mcp\artifacts\TiaMcp\TiaMcp.exe" --read-only
+```
+
+Jeśli TIA jest zainstalowane w innym miejscu: `scripts\build.ps1 -TiaPublicApiDir "D:\...\PublicAPI\V20"` albo ustaw zmienną `TiaPortalLocation`.
+
+### Jak sprawdzić, czy działa
+
+1. `claude mcp list` powinno pokazać `tia: ... - ✓ Connected`.
+2. W Claude Code wpisz `/mcp` i zobacz serwer `tia` oraz jego narzędzia.
+3. Uruchom TIA Portal, otwórz **kopię** projektu i poproś Claude'a: *„podłącz się do TIA i pokaż listę bloków”*. Przy pierwszym podłączeniu TIA Portal pokaże okno z prośbą o dostęp Openness. Potwierdź je w TIA.
+
+Otwieranie projektu i kompilacja mogą trwać ponad minutę. Jeśli Claude Code przerywa narzędzie, zwiększ limit, na przykład `set MCP_TOOL_TIMEOUT=600000` przed uruchomieniem `claude`.
+
+Test protokołu bez Claude'a (Python):
+
+```powershell
+python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe                       # sam protokół
+python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  # z działającym TIA
+```
+
+## Narzędzia
+
+| Narzędzie | Co robi |
+|---|---|
+| `tia_attach(process_id?)` | Podłącza się do uruchomionego TIA Portal (`TiaPortal.GetProcesses()` → `Attach()`), zwraca otwarty projekt |
+| `tia_open_project(path, with_ui?)` | Otwiera projekt `.ap20`; jeśli TIA nie jest podłączone, uruchamia je w tle |
+| `tia_status` | Stan połączenia, projekt, tryb zapisu, ścieżka kopii zapasowej, skąd załadowano Openness |
+| `list_plcs` | Lista sterowników (PlcSoftware przez SoftwareContainer) |
+| `list_blocks(plc?)` | Drzewo bloków z folderami: nazwa, typ OB/FB/FC/DB, numer, język |
+| `export_block_scl(block, plc?, with_dependencies?)` | Źródło SCL bloku (`GenerateSource`). Blok podajesz jako nazwę, ścieżkę `Folder/Blok` albo `FB10` |
+| `import_scl(scl_text, plc?)` | Import źródła (`CreateFromFile` → `GenerateBlocksFromSource`), zwraca wygenerowane bloki albo błędy |
+| `compile(plc?, include_info?)` | Kompilacja offline (`ICompilable`), błędy i ostrzeżenia ze ścieżką |
+| `list_tag_tables(plc?)` | Tabele tagów z liczbą tagów i stałych |
+| `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
+| `tia_save_project` | Zapis projektu (`Project.Save`) |
+
+Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
+
+## Zasady
+
+- **`--read-only`** blokuje `import_scl` i `tia_save_project`. Domyślnie zapis jest włączony.
+- **Kopia przed pierwszym zapisem** w sesji: archiwum `.zap20` (`Project.Archive`) w folderze `tia-mcp-backups` obok folderu projektu. Gdy archiwum się nie uda, robiona jest kopia folderu projektu. Gdy i to się nie uda, zapis jest odrzucany. Ścieżka kopii jest zwracana w wyniku narzędzia. Inny folder ustawisz przez `--backup-dir`.
+- `import_scl` **nie zapisuje** projektu. Zmiany zapisujesz przez `tia_save_project` albo w TIA.
+- **stdout** to wyłącznie protokół MCP. Logi idą do stderr i do pliku `%LOCALAPPDATA%\tia-mcp\logs\tia-mcp-RRRRMMDD.log` (zmienisz przez `--log-file`).
+- Każdy wyjątek Openness wraca jako czytelny błąd narzędzia. Serwer się nie wywraca, a po zamknięciu TIA wystarczy ponownie `tia_attach`.
+- Brak downloadu na PLC i funkcji online.
+
+## Budowa
+
+- Jeden proces **.NET Framework 4.8 x64** z oficjalnym SDK [`ModelContextProtocol`](https://www.nuget.org/packages/ModelContextProtocol) 2.4.1 (ma wersję `netstandard2.0`, więc działa w net48). To prostsze niż ręczny JSON-RPC albo dwa procesy.
+- Wszystkie wywołania Openness idą przez jeden dedykowany wątek STA (`OpennessThread`), po kolei.
+- `stubs/Siemens.Engineering` to atrapa API (same deklaracje, bez kodu Siemensa) tylko do kompilacji na maszynie bez TIA. `build.ps1` jej nie używa: bez prawdziwych DLL-i build kończy się błędem.
+
+```
+src/TiaMcp/
+  Program.cs                    host MCP, stdio, logowanie
+  Infrastructure/               opcje, logi, AssemblyResolve, wątek Openness
+  Tia/                          sesja TIA, wyszukiwanie PLC, bloki, tagi, kompilacja
+  Tools/TiaTools.cs             definicje narzędzi MCP
+scripts/                        check-env.ps1, build.ps1, smoke_test.py
+```
+
+Punkt odniesienia: [Czarnak/tia-portal-mcp](https://github.com/Czarnak/tia-portal-mcp) (MIT, V21). Kod tutaj jest napisany od nowa i dużo prostszy.
