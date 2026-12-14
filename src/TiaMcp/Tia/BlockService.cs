@@ -152,6 +152,22 @@ namespace TiaMcp.Tia
             }
         }
 
+        /// <summary>SimaticML (XML) export of a block. Contains everything TIA stores for the block, alarms included.</summary>
+        public static string ExportXml(PlcBlock block)
+        {
+            var dir = TempDir();
+            try
+            {
+                var file = new FileInfo(Path.Combine(dir, SafeFileName(block.Name) + ".xml"));
+                block.Export(file, ExportOptions.WithDefaults);
+                return File.ReadAllText(file.FullName);
+            }
+            finally
+            {
+                TryDelete(dir);
+            }
+        }
+
         private static string? SourceExtension(string language)
         {
             switch (language.ToUpperInvariant())

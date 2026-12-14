@@ -101,6 +101,18 @@ namespace TiaMcp.Tools
                 return BlockService.ExportSource(entry, b, with_dependencies);
             });
 
+        [McpServerTool(Name = "export_block_xml", ReadOnly = true, Idempotent = true)]
+        [Description("Export a block as SimaticML XML (PlcBlock.Export). Read-only diagnostics: shows everything TIA stores for the block, " +
+                     "including Program_Alarm configuration and texts, which an SCL source does not contain.")]
+        public Task<CallToolResult> ExportBlockXml(
+            [Description("Block name, folder path like 'Motors/FB_Motor', or type+number like 'FB10'.")] string block,
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            => Run("export_block_xml", () =>
+            {
+                var entry = ResolvePlc(plc);
+                return BlockService.ExportXml(BlockService.FindBlock(entry, block));
+            });
+
         [McpServerTool(Name = "list_tag_tables", ReadOnly = true, Idempotent = true)]
         [Description("List the PLC tag tables of a PLC with the number of tags and constants.")]
         public Task<CallToolResult> ListTagTables(

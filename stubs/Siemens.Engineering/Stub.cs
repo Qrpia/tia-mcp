@@ -25,6 +25,7 @@ namespace Siemens.Engineering
     public class EngineeringObjectDisposedException : EngineeringException { }
     public class EngineeringSecurityException : EngineeringException { }
 
+    [Flags] public enum ExportOptions { None = 0, WithDefaults = 1, WithReadOnly = 2 }
     public enum TiaPortalMode { WithoutUserInterface = 0, WithUserInterface = 1 }
     public enum ProjectArchivationMode { None = 0, Compressed = 1, DiscardRestorableData = 2, DiscardRestorableDataAndCompressed = 3 }
 
@@ -120,6 +121,7 @@ namespace Siemens.Engineering.SW.Blocks
         public string Name => throw Stub.Fail();
         public int Number => throw Stub.Fail();
         public ProgrammingLanguage ProgrammingLanguage => throw Stub.Fail();
+        public void Export(FileInfo path, ExportOptions exportOptions) => throw Stub.Fail();
     }
     public abstract class CodeBlock : PlcBlock { }
     public abstract class DataBlock : PlcBlock { }

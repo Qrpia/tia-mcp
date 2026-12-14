@@ -67,6 +67,7 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `export_block_scl(block, plc?, with_dependencies?)` | Źródło SCL bloku (`GenerateSource`). Blok podajesz jako nazwę, ścieżkę `Folder/Blok` albo `FB10` |
 | `import_scl(scl_text, plc?, allow_unverified?)` | Import źródła (`CreateFromFile` → `GenerateBlocksFromSource`), zwraca wygenerowane bloki albo błędy. Odmawia, gdy zastąpiłby blok z `Program_Alarm` |
 | `compile(plc?, include_info?)` | Kompilacja offline (`ICompilable`), błędy i ostrzeżenia ze ścieżką |
+| `export_block_xml(block, plc?)` | Eksport bloku jako SimaticML XML (`PlcBlock.Export`), tylko odczyt. Pokazuje m.in. konfigurację i teksty `Program_Alarm` |
 | `list_tag_tables(plc?)` | Tabele tagów z liczbą tagów i stałych |
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
 | `tia_save_project` | Zapis projektu (`Project.Save`) |
