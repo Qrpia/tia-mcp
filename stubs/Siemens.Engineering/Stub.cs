@@ -174,8 +174,10 @@ namespace Siemens.Engineering.SW.Blocks
 {
     public enum ProgrammingLanguage { }
 
-    public abstract class PlcBlock : StubObject, ExternalSources.IGenerateSource
+    public abstract class PlcBlock : StubObject, ExternalSources.IGenerateSource, IEngineeringServiceProvider
     {
+        // Block-level compile (GetService<ICompilable>) - to be confirmed by audit-stub.ps1 on V20.
+        public T GetService<T>() where T : IEngineeringService => throw Stub.Fail();
         public string Name => throw Stub.Fail();
         public int Number => throw Stub.Fail();
         public ProgrammingLanguage ProgrammingLanguage => throw Stub.Fail();

@@ -171,6 +171,38 @@ namespace TiaMcp.Tia
             }
         }
 
+        /// <summary>
+        /// TIA refuses to export an inconsistent block (e.g. right after an XML import).
+        /// If the plain export fails, compile only this block and try once more.
+        /// note says what was done (null = plain export worked).
+        /// </summary>
+        public static string ExportXmlCompilingIfNeeded(PlcBlock block, out string? note)
+        {
+            note = null;
+            try
+            {
+                return ExportXml(block);
+            }
+            catch (Exception first) when (!IsSessionLoss(first))
+            {
+                var firstMessage = ErrorFormatter.Unwrap(first).Message;
+                var compilable = block.GetService<Siemens.Engineering.Compiler.ICompilable>();
+                if (compilable == null)
+                    throw new ToolException($"export failed ({firstMessage}) and the block cannot be compiled on its own");
+                Log.Info($"Export of {block.Name} failed ({firstMessage}); compiling the block and retrying");
+                var result = compilable.Compile();
+                note = $"block {block.Name} was inconsistent, compiled it alone: {result.State} (errors: {result.ErrorCount}, warnings: {result.WarningCount})";
+                try
+                {
+                    return ExportXml(block);
+                }
+                catch (Exception second) when (!IsSessionLoss(second))
+                {
+                    throw new ToolException($"export failed even after compiling the block ({note}): {ErrorFormatter.Unwrap(second).Message}");
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- XML import
 
         /// <summary>Finds a block group by "Folder/Sub" path; empty = the PLC's root block group.</summary>
@@ -236,11 +268,13 @@ namespace TiaMcp.Tia
             Dictionary<string, string>? before = null;
             var beforeAlarms = new List<string>();
             string? snapshotError = null;
+            var compileNotes = new List<string>();
             if (existing != null)
             {
                 try
                 {
-                    var beforeXml = ExportXml(existing);
+                    var beforeXml = ExportXmlCompilingIfNeeded(existing, out var beforeNote);
+                    if (beforeNote != null) compileNotes.Add("before import: " + beforeNote);
                     var beforeInfo = SimaticMl.Parse(beforeXml, out var beforeDoc);
                     before = SimaticMl.Texts(beforeDoc);
                     beforeAlarms = beforeInfo.ProgramAlarmMembers;
@@ -286,7 +320,8 @@ namespace TiaMcp.Tia
             try
             {
                 var now = TryFindByName(plc, info.Name) ?? throw new ToolException("the block cannot be found after the import");
-                var afterXml = ExportXml(now);
+                var afterXml = ExportXmlCompilingIfNeeded(now, out var afterNote);
+                if (afterNote != null) compileNotes.Add("after import: " + afterNote);
                 SimaticMl.Parse(afterXml, out var afterDoc);
                 var after = SimaticMl.Texts(afterDoc);
                 var incoming = SimaticMl.Texts(incomingDoc);
@@ -319,7 +354,11 @@ namespace TiaMcp.Tia
                               ". Do not assume the alarm texts were kept; check them in TIA Portal.");
             }
 
-            sb.AppendLine("The block is not compiled yet: run compile.");
+            foreach (var n in compileNotes)
+                sb.AppendLine("Note: " + n + ".");
+            sb.AppendLine(compileNotes.Count > 0
+                ? "Only this block was compiled. Run compile to check the whole PLC."
+                : "The block is not compiled yet: run compile.");
             return sb.ToString().TrimEnd();
         }
 
