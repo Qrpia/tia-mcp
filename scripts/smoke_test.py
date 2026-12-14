@@ -102,7 +102,7 @@ def main():
         print("tools:", ", ".join(names))
         expected = {"tia_attach", "tia_open_project", "tia_status", "tia_save_project", "list_plcs", "list_blocks",
                     "export_block_scl", "import_scl", "compile", "list_tag_tables", "export_tag_table",
-                    "export_block_xml", "list_hardware", "get_hw_attributes", "build_type_identifier", "set_hw_attribute",
+                    "export_block_xml", "import_block_xml", "list_hardware", "get_hw_attributes", "build_type_identifier", "set_hw_attribute",
                     "plug_module", "delete_hw_item", "create_device"}
         missing = expected - set(names)
         if missing:
@@ -138,6 +138,7 @@ def main():
             call("import_scl", dict(plc, scl_text="FUNCTION_BLOCK X\nEND_FUNCTION_BLOCK"))
             call("compile", plc)
             call("tia_open_project", {"path": "C:/does/not/exist.ap20"})
+            call("import_block_xml", {"xml_text": "<Document><x>", "overwrite": True})
         call("tia_status")
     finally:
         try:

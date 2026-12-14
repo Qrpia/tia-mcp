@@ -102,15 +102,61 @@ namespace TiaMcp.Tools
             });
 
         [McpServerTool(Name = "export_block_xml", ReadOnly = true, Idempotent = true)]
-        [Description("Export a block as SimaticML XML (PlcBlock.Export). Read-only diagnostics: shows everything TIA stores for the block, " +
-                     "including Program_Alarm configuration and texts, which an SCL source does not contain.")]
+        [Description("Export a block as SimaticML XML (PlcBlock.Export). The XML contains everything TIA stores for the block, " +
+                     "unlike an SCL source, and import_block_xml accepts it back unchanged. Use this route (export_block_xml -> edit -> " +
+                     "import_block_xml) for blocks with Program_Alarm. Block XML can be large: pass path to write it to a file.")]
         public Task<CallToolResult> ExportBlockXml(
             [Description("Block name, folder path like 'Motors/FB_Motor', or type+number like 'FB10'.")] string block,
-            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null)
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
+            [Description("Optional file path. When given, the XML is written there and only a short summary is returned.")] string? path = null)
             => Run("export_block_xml", () =>
             {
                 var entry = ResolvePlc(plc);
-                return BlockService.ExportXml(BlockService.FindBlock(entry, block));
+                var xml = BlockService.ExportXml(BlockService.FindBlock(entry, block));
+                if (string.IsNullOrWhiteSpace(path))
+                    return xml;
+                var full = System.IO.Path.GetFullPath(path!.Trim().Trim('"'));
+                var dir = System.IO.Path.GetDirectoryName(full);
+                if (!string.IsNullOrEmpty(dir))
+                    System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllText(full, xml, new UTF8Encoding(true));
+                var info = SimaticMl.Parse(xml, out _);
+                return $"Exported {info.Summary} to {full} ({xml.Length:N0} characters).";
+            });
+
+        [McpServerTool(Name = "import_block_xml", Destructive = true)]
+        [Description("Import one block from SimaticML XML (PlcBlockComposition.Import). This is the safe way to change blocks " +
+                     "with Program_Alarm: the XML carries the alarm texts. Before replacing a block its current XML is exported; " +
+                     "after the import the texts are compared and every alarm text that was lost or changed without being changed in " +
+                     "the XML is reported loudly. overwrite=false refuses to replace an existing block. Does not compile. " +
+                     "Backup before the first write; blocked with --read-only.")]
+        public Task<CallToolResult> ImportBlockXml(
+            [Description("Complete SimaticML document with exactly one block (as returned by export_block_xml). Alternatively use xml_path.")] string? xml_text = null,
+            [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
+            [Description("Block folder path, e.g. 'Motors'. Default: the folder of the existing block, or the root folder for a new block.")] string? group = null,
+            [Description("Replace an existing block with the same name (ImportOptions.Override). Default false.")] bool overwrite = false,
+            [Description("Path of an XML file to import instead of xml_text (e.g. one written by export_block_xml with path).")] string? xml_path = null)
+            => Write("import_block_xml", () =>
+            {
+                string xml;
+                if (!string.IsNullOrWhiteSpace(xml_path))
+                {
+                    var full = System.IO.Path.GetFullPath(xml_path!.Trim().Trim('"'));
+                    if (!System.IO.File.Exists(full))
+                        throw new ToolException($"xml_path not found: {full}");
+                    xml = System.IO.File.ReadAllText(full);
+                }
+                else
+                {
+                    xml = xml_text ?? "";
+                }
+                // Validate before anything touches the project (and before the backup).
+                SimaticMl.Parse(xml, out _);
+                return BlockService.ImportXml(ResolvePlc(plc), xml, group, overwrite);
+            }, validate: () =>
+            {
+                if (string.IsNullOrWhiteSpace(xml_path))
+                    SimaticMl.Parse(xml_text ?? "", out _);
             });
 
         [McpServerTool(Name = "list_tag_tables", ReadOnly = true, Idempotent = true)]
@@ -134,7 +180,8 @@ namespace TiaMcp.Tools
                      "Before the first write of the session the project is backed up and the backup path is returned. " +
                      "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only. " +
                      "PROTECTION: Program_Alarm texts are not part of an SCL source, so the import is REFUSED when it would replace an " +
-                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). Such blocks must be edited in TIA Portal.")]
+                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). For such blocks use " +
+                     "export_block_xml -> edit the XML -> import_block_xml.")]
         public Task<CallToolResult> ImportScl(
             [Description("Complete SCL source text (FUNCTION_BLOCK/FUNCTION/ORGANIZATION_BLOCK/DATA_BLOCK/TYPE ... END_...).")] string scl_text,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
@@ -151,7 +198,8 @@ namespace TiaMcp.Tools
                     throw new ToolException(
                         "Import REFUSED to protect Program_Alarm texts. These existing blocks use Program_Alarm, and regenerating them " +
                         "from an SCL source would drop their alarm texts: " + string.Join("; ", verdict.Confirmed) + ". " +
-                        "Nothing was changed. Make this change in TIA Portal by hand (Claude can prepare the code).");
+                        "Nothing was changed. Use the XML route instead, which carries the alarm texts: export_block_xml -> edit the XML -> " +
+                        "import_block_xml(overwrite=true). It verifies the alarm texts after the import.");
                 if (verdict.Unverified.Count > 0 && !allow_unverified)
                     throw new ToolException(
                         "Import REFUSED: could not verify that these blocks are free of Program_Alarm (no text source available): " +
@@ -255,10 +303,11 @@ namespace TiaMcp.Tools
             => Write("create_device", () => HardwareService.CreateDevice(TiaSession.Current.RequireProject(), type_identifier, name, device_name));
 
         /// <summary>A write tool: read-only check and project backup before the change; backup path is reported.</summary>
-        private Task<CallToolResult> Write(string tool, Func<string> change) => Run(tool, () =>
+        private Task<CallToolResult> Write(string tool, Func<string> change, Action? validate = null) => Run(tool, () =>
         {
             var session = TiaSession.Current;
             session.RequireWritable(tool);
+            validate?.Invoke(); // cheap checks first: a rejected input must not cost a backup
             var backup = session.EnsureBackup(out var created);
             var text = change();
             return text + Environment.NewLine + BackupLine(backup, created) + Environment.NewLine +

@@ -152,20 +152,181 @@ namespace TiaMcp.Tia
             }
         }
 
-        /// <summary>SimaticML (XML) export of a block. Contains everything TIA stores for the block, alarms included.</summary>
+        /// <summary>
+        /// SimaticML (XML) export of a block. ExportOptions.None is the form that PlcBlockComposition.Import
+        /// accepts back unchanged.
+        /// </summary>
         public static string ExportXml(PlcBlock block)
         {
             var dir = TempDir();
             try
             {
                 var file = new FileInfo(Path.Combine(dir, SafeFileName(block.Name) + ".xml"));
-                block.Export(file, ExportOptions.WithDefaults);
+                block.Export(file, ExportOptions.None);
                 return File.ReadAllText(file.FullName);
             }
             finally
             {
                 TryDelete(dir);
             }
+        }
+
+        // ---------------------------------------------------------------- XML import
+
+        /// <summary>Finds a block group by "Folder/Sub" path; empty = the PLC's root block group.</summary>
+        public static PlcBlockGroup FindGroup(PlcEntry plc, string? groupPath)
+        {
+            PlcBlockGroup group = plc.Software.BlockGroup;
+            if (string.IsNullOrWhiteSpace(groupPath))
+                return group;
+            foreach (var segment in groupPath!.Replace('\\', '/').Split('/').Select(x => x.Trim()).Where(x => x.Length > 0))
+            {
+                group = group.Groups.FirstOrDefault(g => string.Equals(g.Name, segment, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new ToolException($"Block folder '{segment}' not found in '{groupPath}'. Use list_blocks to see the folders.");
+            }
+            return group;
+        }
+
+        /// <summary>The group that directly contains a block, or null.</summary>
+        public static PlcBlockGroup? GroupOf(PlcEntry plc, PlcBlock block)
+        {
+            PlcBlockGroup? Search(PlcBlockGroup g)
+            {
+                if (g.Blocks.Any(b => ReferenceEquals(b, block) || b.Name == block.Name))
+                    return g;
+                foreach (var sub in g.Groups)
+                {
+                    var found = Search(sub);
+                    if (found != null) return found;
+                }
+                return null;
+            }
+            return Search(plc.Software.BlockGroup);
+        }
+
+        public static PlcBlock? TryFindByName(PlcEntry plc, string name)
+        {
+            var all = new List<(PlcBlock Block, string Path)>();
+            Walk(plc.Software.BlockGroup, "", all);
+            return all.FirstOrDefault(b => string.Equals(b.Block.Name, name, StringComparison.OrdinalIgnoreCase)).Block;
+        }
+
+        /// <summary>
+        /// Imports one SimaticML block document. Before replacing an existing block its XML is exported;
+        /// after the import the block is exported again and the texts are compared three ways
+        /// (before / incoming XML / after), so lost Program_Alarm texts are reported.
+        /// </summary>
+        public static string ImportXml(PlcEntry plc, string xmlText, string? groupPath, bool overwrite)
+        {
+            var info = SimaticMl.Parse(xmlText, out var incomingDoc);
+            var existing = TryFindByName(plc, info.Name);
+            if (existing != null && !overwrite)
+                throw new ToolException($"Block '{existing.Name}' [{BlockType(existing)}{NumberText(existing)}] already exists in PLC {plc.Name}. " +
+                                        "Nothing was changed. Call again with overwrite=true to replace it.");
+
+            PlcBlockGroup target;
+            if (!string.IsNullOrWhiteSpace(groupPath))
+                target = FindGroup(plc, groupPath);
+            else if (existing != null)
+                target = GroupOf(plc, existing) ?? plc.Software.BlockGroup; // replace in place
+            else
+                target = plc.Software.BlockGroup;
+
+            // Snapshot before the import.
+            Dictionary<string, string>? before = null;
+            var beforeAlarms = new List<string>();
+            string? snapshotError = null;
+            if (existing != null)
+            {
+                try
+                {
+                    var beforeXml = ExportXml(existing);
+                    var beforeInfo = SimaticMl.Parse(beforeXml, out var beforeDoc);
+                    before = SimaticMl.Texts(beforeDoc);
+                    beforeAlarms = beforeInfo.ProgramAlarmMembers;
+                }
+                catch (Exception ex) when (!IsSessionLoss(ex))
+                {
+                    snapshotError = ErrorFormatter.Unwrap(ex).Message;
+                }
+            }
+
+            var dir = TempDir();
+            IList<PlcBlock> imported;
+            try
+            {
+                var file = new FileInfo(Path.Combine(dir, SafeFileName(info.Name) + ".xml"));
+                File.WriteAllText(file.FullName, xmlText, new UTF8Encoding(true));
+                Log.Info($"Importing XML block {info.Summary} into PLC {plc.Name}, group '{target.Name}', overwrite={overwrite}");
+                try
+                {
+                    imported = target.Blocks.Import(file, overwrite ? ImportOptions.Override : ImportOptions.None);
+                }
+                catch (Exception ex) when (!IsSessionLoss(ex))
+                {
+                    var inner = ErrorFormatter.Unwrap(ex);
+                    var lines = new List<string> { inner.Message };
+                    lines.AddRange(ErrorFormatter.DetailMessages(inner));
+                    throw new ToolException("XML import FAILED. TIA Portal reported:" + Environment.NewLine +
+                                            string.Join(Environment.NewLine, lines.Distinct()));
+                }
+            }
+            finally
+            {
+                TryDelete(dir);
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"Imported {info.Summary} into PLC {plc.Name} (folder '{target.Name}'){(existing != null ? ", replacing the existing block" : "")}.");
+            if (imported != null && imported.Count > 0)
+                sb.AppendLine("TIA reports: " + string.Join(", ", imported.Select(b => $"{b.Name} [{BlockType(b)}{NumberText(b)}]")));
+
+            // Verification after the import.
+            var alarmMembers = info.ProgramAlarmMembers.Union(beforeAlarms).ToList();
+            try
+            {
+                var now = TryFindByName(plc, info.Name) ?? throw new ToolException("the block cannot be found after the import");
+                var afterXml = ExportXml(now);
+                SimaticMl.Parse(afterXml, out var afterDoc);
+                var after = SimaticMl.Texts(afterDoc);
+                var incoming = SimaticMl.Texts(incomingDoc);
+
+                if (alarmMembers.Count > 0)
+                {
+                    var alarm = SimaticMl.Compare(before, incoming, after, k => SimaticMl.IsAlarmKey(k, alarmMembers));
+                    sb.AppendLine(SimaticMl.Format(alarm, $"Program_Alarm texts ({string.Join(", ", alarmMembers)}):"));
+                    if (alarm.Lost.Count + alarm.Intended.Count + alarm.Unchanged.Count == 0)
+                        sb.AppendLine("  !!! No alarm text was found in the XML for these Program_Alarm instances, so their texts could NOT be verified. " +
+                                      "Check them in TIA Portal.");
+                }
+                else
+                {
+                    sb.AppendLine("No Program_Alarm in this block.");
+                }
+
+                var other = SimaticMl.Compare(before, incoming, after, k => !SimaticMl.IsAlarmKey(k, alarmMembers));
+                if (other.Lost.Count > 0)
+                {
+                    sb.AppendLine($"Other texts (comments/titles): {other.Lost.Count} differ from the XML:");
+                    foreach (var l in other.Lost.Take(20)) sb.AppendLine("  " + l);
+                }
+                if (existing != null && before == null)
+                    sb.AppendLine($"!!! The block could not be exported BEFORE the import ({snapshotError}); texts that are not in the XML could not be compared.");
+            }
+            catch (Exception ex) when (!IsSessionLoss(ex))
+            {
+                sb.AppendLine("!!! Text verification could NOT run: " + ErrorFormatter.Unwrap(ex).Message +
+                              ". Do not assume the alarm texts were kept; check them in TIA Portal.");
+            }
+
+            sb.AppendLine("The block is not compiled yet: run compile.");
+            return sb.ToString().TrimEnd();
+        }
+
+        private static bool IsSessionLoss(Exception ex)
+        {
+            var name = ErrorFormatter.Unwrap(ex).GetType().Name;
+            return name == "EngineeringObjectDisposedException" || name == "NonRecoverableException";
         }
 
         private static string? SourceExtension(string language)

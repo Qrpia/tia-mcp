@@ -69,7 +69,8 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `export_block_scl(block, plc?, with_dependencies?)` | Źródło SCL bloku (`GenerateSource`). Blok podajesz jako nazwę, ścieżkę `Folder/Blok` albo `FB10` |
 | `import_scl(scl_text, plc?, allow_unverified?)` | Import źródła (`CreateFromFile` → `GenerateBlocksFromSource`), zwraca wygenerowane bloki albo błędy. Odmawia, gdy zastąpiłby blok z `Program_Alarm` |
 | `compile(plc?, include_info?)` | Kompilacja offline (`ICompilable`), błędy i ostrzeżenia ze ścieżką |
-| `export_block_xml(block, plc?)` | Eksport bloku jako SimaticML XML (`PlcBlock.Export`), tylko odczyt. Pokazuje m.in. konfigurację i teksty `Program_Alarm` |
+| `export_block_xml(block, plc?, path?)` | Eksport bloku jako SimaticML XML (`PlcBlock.Export`, `ExportOptions.None`), tylko odczyt. Z `path` zapisuje do pliku i zwraca krótkie podsumowanie. Wynik przyjmuje bez zmian `import_block_xml` |
+| `import_block_xml(xml_text \| xml_path, plc?, group?, overwrite?)` | Import jednego bloku z XML (`PlcBlockComposition.Import`). `overwrite=false` odmawia nadpisania. Przed importem eksportuje stary blok, po imporcie nowy i porównuje teksty: każdy tekst alarmu utracony albo zmieniony bez zmiany w XML jest głośno zgłaszany. Nie kompiluje |
 | `list_tag_tables(plc?)` | Tabele tagów z liczbą tagów i stałych |
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
 | `list_hardware(device?)` | Drzewo sprzętu: urządzenia, rack, CPU, moduły, interfejsy z pozycją, numerem MLFB, FW, adresami I/O, IP i nazwą PROFINET. Każda linia kończy się ścieżką elementu |
@@ -87,7 +88,7 @@ Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 
 - **`--read-only`** blokuje `import_scl`, wszystkie zmiany sprzętu i `tia_save_project`. Domyślnie zapis jest włączony.
 - **Kopia przed pierwszym zapisem** w sesji: archiwum `.zap20` (`Project.Archive`) w folderze `tia-mcp-backups` obok folderu projektu. Gdy archiwum się nie uda, robiona jest kopia folderu projektu. Gdy i to się nie uda, zapis jest odrzucany. Ścieżka kopii jest zwracana w wyniku narzędzia. Inny folder ustawisz przez `--backup-dir`.
-- **Ochrona tekstów Program_Alarm.** Teksty alarmów nie są częścią źródła SCL, więc ponowne wygenerowanie istniejącego bloku ze źródła może je usunąć. Dlatego `import_scl` najpierw sprawdza każdy blok, który miałby zostać zastąpiony, oraz FB użyte w nim jako multiinstancje (i FB instancji DB). Jeśli któryś używa `Program_Alarm`, import jest **odrzucany** i nic się nie zmienia. Taką zmianę robisz ręcznie w TIA. Jeśli bloku nie da się sprawdzić (np. wywołuje FB w LAD/FBD, który nie ma źródła tekstowego), import też jest odrzucany, chyba że wprost na to pozwolisz (`allow_unverified=true`).
+- **Ochrona tekstów Program_Alarm.** Teksty alarmów nie są częścią źródła SCL, więc ponowne wygenerowanie istniejącego bloku ze źródła może je usunąć. Dlatego `import_scl` najpierw sprawdza każdy blok, który miałby zostać zastąpiony, oraz FB użyte w nim jako multiinstancje (i FB instancji DB). Jeśli któryś używa `Program_Alarm`, import jest **odrzucany** i nic się nie zmienia. Takie bloki zmieniasz drogą XML: `export_block_xml` → edycja XML → `import_block_xml(overwrite=true)` → `compile`. XML zawiera pełny blok; czy V20 trzyma w nim także teksty alarmów, rozstrzyga krok 0 w `tests/alarm_roundtrip/TEST_PLAN.md`. Import porównuje teksty przed i po, a gdy nie znajdzie tekstów alarmu w XML, mówi, że nie mógł ich sprawdzić. Jeśli bloku nie da się sprawdzić (np. wywołuje FB w LAD/FBD, który nie ma źródła tekstowego), import też jest odrzucany, chyba że wprost na to pozwolisz (`allow_unverified=true`).
 - `import_scl` **nie zapisuje** projektu. Zmiany zapisujesz przez `tia_save_project` albo w TIA.
 - **stdout** to wyłącznie protokół MCP. Logi idą do stderr i do pliku `%LOCALAPPDATA%\tia-mcp\logs\tia-mcp-RRRRMMDD.log` (zmienisz przez `--log-file`).
 - Każdy wyjątek Openness wraca jako czytelny błąd narzędzia. Serwer się nie wywraca, a po zamknięciu TIA wystarczy ponownie `tia_attach`.
@@ -107,6 +108,7 @@ src/TiaMcp/
   Infrastructure/               opcje, logi, AssemblyResolve, wątek Openness
   Tia/                          sesja TIA, wyszukiwanie PLC, bloki, tagi, kompilacja
   Tools/TiaTools.cs             definicje narzędzi MCP
+tests/alarm_roundtrip/          plan testu tekstów Program_Alarm na prawdziwym TIA
 scripts/                        check-env.ps1, build.ps1, smoke_test.py, audit-stub.ps1
 tools/StubAudit/                porównanie atrapy z prawdziwym Siemens.Engineering.dll
 ```

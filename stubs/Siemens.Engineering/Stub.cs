@@ -47,7 +47,8 @@ namespace Siemens.Engineering
     public class EngineeringObjectDisposedException : EngineeringException { }
     public class EngineeringSecurityException : EngineeringException { }
 
-    [Flags] public enum ExportOptions { None = 0, WithDefaults = 1 }
+    [Flags] public enum ExportOptions { None = 0 }
+    public enum ImportOptions { None = 0, Override = 1 }
     public enum TiaPortalMode { WithoutUserInterface = 0, WithUserInterface = 1 }
     public enum ProjectArchivationMode { Compressed = 1 }
 
@@ -170,7 +171,10 @@ namespace Siemens.Engineering.SW.Blocks
     public abstract class GlobalDB : DataBlock { }
     public abstract class InstanceDB : DataBlock { }
     public abstract class ArrayDB : DataBlock { }
-    public abstract class PlcBlockComposition : StubList<PlcBlock> { }
+    public abstract class PlcBlockComposition : StubList<PlcBlock>
+    {
+        public IList<PlcBlock> Import(FileInfo path, ImportOptions importOptions) => throw Stub.Fail();
+    }
     public abstract class PlcBlockGroup : StubObject
     {
         public string Name => throw Stub.Fail();

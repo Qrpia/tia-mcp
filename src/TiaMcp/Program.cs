@@ -90,6 +90,10 @@ namespace TiaMcp
                         "Start with tia_attach (running TIA Portal) or tia_open_project (.ap20). " +
                         "Read with list_plcs, list_blocks, export_block_scl, list_tag_tables, export_tag_table. " +
                         "Change code with import_scl, then compile, then tia_save_project. " +
+                        "Blocks with Program_Alarm cannot go through import_scl (alarm texts are not in SCL): use export_block_xml, " +
+                        "edit the XML, import_block_xml(overwrite=true), compile; check the alarm-text report it returns. " +
+                        "Hardware: list_hardware, get_hw_attributes, set_hw_attribute, plug_module, delete_hw_item, create_device; " +
+                        "TypeIdentifier = 'OrderNumber:<MLFB>/<firmware>' (build_type_identifier). " +
                         "No download to the PLC and no online functions.";
                 })
                 .WithStdioServerTransport()
