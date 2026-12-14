@@ -40,7 +40,7 @@ $apiDir = $null
 foreach ($sub in @('PublicAPI\V20\net48', 'PublicAPI\V20')) {
   if ($installDir) {
     $d = Join-Path $installDir $sub
-    if (Get-ChildItem -Path $d -Filter 'Siemens.Engineering*.dll' -ErrorAction SilentlyContinue) { $apiDir = $d; break }
+    if ((Test-Path (Join-Path $d 'Siemens.Engineering.dll')) -or (Test-Path (Join-Path $d 'Siemens.Engineering.Base.dll'))) { $apiDir = $d; break }
   }
 }
 if ($apiDir) {
@@ -48,7 +48,10 @@ if ($apiDir) {
   Get-ChildItem -Path $apiDir -Filter 'Siemens.Engineering*.dll' | ForEach-Object {
     Info ("{0}  {1}" -f $_.Name, $_.VersionInfo.FileVersion)
   }
-} else { Bad "Siemens.Engineering*.dll not found under PublicAPI\V20 (install the 'TIA Openness' option)" }
+} else {
+  Bad "Siemens.Engineering.dll not found under PublicAPI\V20: TIA Openness is not installed. Run the TIA V20 setup again, choose 'Modify' and select the 'TIA Openness' option"
+  if ($installDir) { Get-ChildItem -Path (Join-Path $installDir 'PublicAPI') -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object { Info "found: $($_.FullName)" } }
+}
 
 Write-Host "`n== Windows group 'Siemens TIA Openness' =="
 $user = "$env:USERDOMAIN\$env:USERNAME"
