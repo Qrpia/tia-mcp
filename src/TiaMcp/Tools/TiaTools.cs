@@ -103,8 +103,8 @@ namespace TiaMcp.Tools
 
         [McpServerTool(Name = "export_block_xml", ReadOnly = true, Idempotent = true)]
         [Description("Export a block as SimaticML XML (PlcBlock.Export). The XML contains everything TIA stores for the block, " +
-                     "unlike an SCL source, and import_block_xml accepts it back unchanged. Use this route (export_block_xml -> edit -> " +
-                     "import_block_xml) for blocks with Program_Alarm. Block XML can be large: pass path to write it to a file.")]
+                     "unlike an SCL source, and import_block_xml accepts it back. NOTE: on TIA V20 it does NOT contain Program_Alarm texts. " +
+                     "Block XML can be large: pass path to write it to a file.")]
         public Task<CallToolResult> ExportBlockXml(
             [Description("Block name, folder path like 'Motors/FB_Motor', or type+number like 'FB10'.")] string block,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
@@ -125,20 +125,24 @@ namespace TiaMcp.Tools
             });
 
         [McpServerTool(Name = "import_block_xml", Destructive = true)]
-        [Description("Import one block from SimaticML XML (PlcBlockComposition.Import). This is the safe way to change blocks " +
-                     "with Program_Alarm: the XML carries the alarm texts. Before replacing a block its current XML is exported; " +
-                     "after the import the texts are compared and every alarm text that was lost or changed without being changed in " +
-                     "the XML is reported loudly. overwrite=false refuses to replace an existing block. Does not compile. " +
-                     "Backup before the first write; blocked with --read-only.")]
+        [Description("Import one block from SimaticML XML (PlcBlockComposition.Import). Creates new blocks, or replaces an existing " +
+                     "one with overwrite=true. PROTECTION: tested on TIA V20, block XML does NOT carry Program_Alarm texts and replacing " +
+                     "a block through XML import empties them. The import is therefore REFUSED when it would replace an existing block " +
+                     "that uses Program_Alarm (directly, through a multi-instance FB, or when the XML itself declares one). Creating a new " +
+                     "block is always allowed. Does not compile. Backup before the first write; blocked with --read-only.")]
         public Task<CallToolResult> ImportBlockXml(
             [Description("Complete SimaticML document with exactly one block (as returned by export_block_xml). Alternatively use xml_path.")] string? xml_text = null,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
             [Description("Block folder path, e.g. 'Motors'. Default: the folder of the existing block, or the root folder for a new block.")] string? group = null,
             [Description("Replace an existing block with the same name (ImportOptions.Override). Default false.")] bool overwrite = false,
-            [Description("Path of an XML file to import instead of xml_text (e.g. one written by export_block_xml with path).")] string? xml_path = null)
-            => Write("import_block_xml", () =>
+            [Description("Path of an XML file to import instead of xml_text (e.g. one written by export_block_xml with path).")] string? xml_path = null,
+            [Description("Continue when the replaced block could not be checked for Program_Alarm (e.g. it uses LAD/FBD FBs). " +
+                         "Blocks with a confirmed Program_Alarm are always refused. Default false; set true only when the user says so.")] bool allow_unverified = false)
+        {
+            string? xml = null;
+            return Write("import_block_xml", () => BlockService.ImportXml(ResolvePlc(plc), xml!, group, overwrite), validate: () =>
             {
-                string xml;
+                // Everything here runs before the backup: a refused import must not touch the project.
                 if (!string.IsNullOrWhiteSpace(xml_path))
                 {
                     var full = System.IO.Path.GetFullPath(xml_path!.Trim().Trim('"'));
@@ -150,14 +154,31 @@ namespace TiaMcp.Tools
                 {
                     xml = xml_text ?? "";
                 }
-                // Validate before anything touches the project (and before the backup).
-                SimaticMl.Parse(xml, out _);
-                return BlockService.ImportXml(ResolvePlc(plc), xml, group, overwrite);
-            }, validate: () =>
-            {
-                if (string.IsNullOrWhiteSpace(xml_path))
-                    SimaticMl.Parse(xml_text ?? "", out _);
+                var info = SimaticMl.Parse(xml, out _);
+                var entry = ResolvePlc(plc);
+                var existing = BlockService.TryFindByName(entry, info.Name);
+                if (existing == null)
+                    return; // new block: no alarm text can be lost
+                if (!overwrite)
+                    return; // ImportXml refuses with its own message
+
+                var reasons = new List<string>();
+                if (info.ProgramAlarmMembers.Count > 0)
+                    reasons.Add($"{info.Name} (the XML declares Program_Alarm: {string.Join(", ", info.ProgramAlarmMembers)})");
+                var verdict = AlarmGuard.CheckBlocks(entry, new[] { info.Name });
+                reasons.AddRange(verdict.Confirmed);
+                if (reasons.Count > 0)
+                    throw new ToolException(
+                        "Import REFUSED to protect Program_Alarm texts. Tested on TIA V20: block XML does not contain the alarm texts, " +
+                        "and replacing the block through XML import leaves them EMPTY. Affected: " + string.Join("; ", reasons.Distinct()) + ". " +
+                        "Nothing was changed. Change this block in TIA Portal by hand, or ask the user how to proceed.");
+                if (verdict.Unverified.Count > 0 && !allow_unverified)
+                    throw new ToolException(
+                        "Import REFUSED: could not verify that this block is free of Program_Alarm: " + string.Join("; ", verdict.Unverified) +
+                        ". Nothing was changed. Ask the user; if they confirm there are no Program_Alarm texts involved, call again with " +
+                        "allow_unverified=true.");
             });
+        }
 
         [McpServerTool(Name = "list_tag_tables", ReadOnly = true, Idempotent = true)]
         [Description("List the PLC tag tables of a PLC with the number of tags and constants.")]
@@ -180,8 +201,8 @@ namespace TiaMcp.Tools
                      "Before the first write of the session the project is backed up and the backup path is returned. " +
                      "Changes are not saved automatically: call tia_save_project (or save in TIA Portal). Blocked with --read-only. " +
                      "PROTECTION: Program_Alarm texts are not part of an SCL source, so the import is REFUSED when it would replace an " +
-                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). For such blocks use " +
-                     "export_block_xml -> edit the XML -> import_block_xml.")]
+                     "existing block that uses Program_Alarm (directly or through a multi-instance FB). import_block_xml refuses " +
+                     "such blocks too.")]
         public Task<CallToolResult> ImportScl(
             [Description("Complete SCL source text (FUNCTION_BLOCK/FUNCTION/ORGANIZATION_BLOCK/DATA_BLOCK/TYPE ... END_...).")] string scl_text,
             [Description("PLC name. May be omitted when the project has one PLC.")] string? plc = null,
@@ -198,8 +219,8 @@ namespace TiaMcp.Tools
                     throw new ToolException(
                         "Import REFUSED to protect Program_Alarm texts. These existing blocks use Program_Alarm, and regenerating them " +
                         "from an SCL source would drop their alarm texts: " + string.Join("; ", verdict.Confirmed) + ". " +
-                        "Nothing was changed. Use the XML route instead, which carries the alarm texts: export_block_xml -> edit the XML -> " +
-                        "import_block_xml(overwrite=true). It verifies the alarm texts after the import.");
+                        "Nothing was changed. The XML route does not help either (tested on V20: block XML does not carry alarm texts). " +
+                        "Change this block in TIA Portal by hand, or ask the user how to proceed.");
                 if (verdict.Unverified.Count > 0 && !allow_unverified)
                     throw new ToolException(
                         "Import REFUSED: could not verify that these blocks are free of Program_Alarm (no text source available): " +

@@ -39,14 +39,17 @@ namespace TiaMcp.Tia
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        public static Verdict Check(PlcEntry plc, string sclText)
+        public static Verdict Check(PlcEntry plc, string sclText) => CheckBlocks(plc, DefinedBlocks(sclText));
+
+        /// <summary>Checks the existing blocks with these names (new names are ignored).</summary>
+        public static Verdict CheckBlocks(PlcEntry plc, IEnumerable<string> names)
         {
             var index = new Dictionary<string, PlcBlock>(StringComparer.OrdinalIgnoreCase);
             Index(plc.Software.BlockGroup, index);
 
             var verdict = new Verdict();
             var cache = new Dictionary<string, Result>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in DefinedBlocks(sclText))
+            foreach (var name in names)
             {
                 if (!index.TryGetValue(name, out var existing))
                     continue; // new block: nothing to lose

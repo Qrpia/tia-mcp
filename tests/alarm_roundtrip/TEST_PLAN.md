@@ -41,11 +41,11 @@ Record every result in the table at the end. A step counts as passed only when i
 
 | Step | Run on | Result | Notes / output excerpt |
 |---|---|---|---|
-| 0 | | not run | |
-| 0b | | not run | |
-| 1 | | not run | |
+| 0 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | **FAILED premise** | After typing "MCP test alarm 42, value @1%d@" in TIA, the exported XML differs only in `<Created>`. Member: `<Member Name="alarm" Datatype="Program_Alarm" Version="1.0"><AttributeList><BooleanAttribute Name="SetPoint" SystemDefined="true">true</BooleanAttribute></AttributeList></Member>`. No alarm text anywhere in SimaticML (ExportOptions.None). |
+| 0b | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | passed | import_scl of the exported source refused: "Import REFUSED to protect Program_Alarm texts…" |
+| 1 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | **FAILED: text lost** | import_block_xml(overwrite=true) of the unchanged XML, compile 0 errors, then the alarm text in TIA was EMPTY (confirmed by Bartek). Verification export also failed ("inconsistent block", fixed in 717453b). import_block_xml now refuses Program_Alarm blocks. |
 | 2 | | not run | |
 | 3 | | not run | |
-| 4 | | not run | |
-| 5 | | not run | |
+| 4 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | passed | "Block 'FB_McpAlarmTest' [FB 1] already exists… Nothing was changed." |
+| 5 | TIA V20, BKU-HP, Projekt_Test, 2026-12-14 | passed | malformed XML rejected: "not well-formed XML" |
 | 6 | | not run | |
