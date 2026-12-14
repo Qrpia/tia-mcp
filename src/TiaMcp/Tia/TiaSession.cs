@@ -138,6 +138,12 @@ namespace TiaMcp.Tia
             return _project;
         }
 
+        public TiaPortal RequirePortal()
+        {
+            RequireProject();
+            return _portal!;
+        }
+
         public string Status()
         {
             CheckPortal();

@@ -6,7 +6,7 @@ namespace TiaMcp.Infrastructure
     /// <summary>Command line options of the server.</summary>
     public sealed class ServerOptions
     {
-        /// <summary>--read-only: blocks every tool that changes the project (import_scl, tia_save_project).</summary>
+        /// <summary>--read-only: blocks every tool that changes the project (import_scl, hardware edits, tia_save_project).</summary>
         public bool ReadOnly { get; private set; }
 
         /// <summary>--log-file &lt;path&gt;: log file. Default: %LOCALAPPDATA%\tia-mcp\logs\tia-mcp-yyyyMMdd.log</summary>
@@ -52,7 +52,7 @@ namespace TiaMcp.Infrastructure
             "\n" +
             "Usage: TiaMcp.exe [--read-only] [--log-file <path>] [--backup-dir <dir>]\n" +
             "\n" +
-            "  --read-only         block import_scl and tia_save_project\n" +
+            "  --read-only         block import_scl, hardware edits and tia_save_project\n" +
             "  --log-file <path>   log file (default %LOCALAPPDATA%\\tia-mcp\\logs\\tia-mcp-<date>.log)\n" +
             "  --backup-dir <dir>  folder for project backups (default: tia-mcp-backups next to the project folder)\n" +
             "\n" +

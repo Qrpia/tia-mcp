@@ -70,13 +70,20 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 | `export_block_xml(block, plc?)` | Eksport bloku jako SimaticML XML (`PlcBlock.Export`), tylko odczyt. Pokazuje m.in. konfigurację i teksty `Program_Alarm` |
 | `list_tag_tables(plc?)` | Tabele tagów z liczbą tagów i stałych |
 | `export_tag_table(table, plc?)` | Tabela tagów: nazwa, typ, adres, komentarz (oraz stałe) |
+| `list_hardware(device?)` | Drzewo sprzętu: urządzenia, rack, CPU, moduły, interfejsy z pozycją, numerem MLFB, FW, adresami I/O, IP i nazwą PROFINET. Każda linia kończy się ścieżką elementu |
+| `get_hw_attributes(path, target?, index?)` | Wszystkie atrybuty Openness elementu, węzła sieciowego (`target=node`) albo zakresu adresów (`target=address`) |
+| `search_hw_catalog(filter)` | Szukanie w katalogu sprzętu po numerze zamówieniowym lub nazwie, zwraca `TypeIdentifier` |
+| `set_hw_attribute(path, attribute, value, target?, index?)` | Zmiana atrybutu, np. IP (`node`, `Address`), maska (`SubnetMask`), nazwa PROFINET (`PnDeviceName`), adres startowy I/O (`address`, `StartAddress`), parametry modułu |
+| `plug_module(parent_path, type_identifier, name, position)` | Włożenie nowego modułu do slotu (`CanPlugNew` → `PlugNew`) |
+| `delete_hw_item(path, confirm_name)` | Usunięcie modułu albo całego urządzenia; `confirm_name` musi powtórzyć nazwę |
+| `create_device(type_identifier, name, device_name)` | Nowe urządzenie z katalogu (`Devices.CreateWithItem`) |
 | `tia_save_project` | Zapis projektu (`Project.Save`) |
 
 Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 
 ## Zasady
 
-- **`--read-only`** blokuje `import_scl` i `tia_save_project`. Domyślnie zapis jest włączony.
+- **`--read-only`** blokuje `import_scl`, wszystkie zmiany sprzętu i `tia_save_project`. Domyślnie zapis jest włączony.
 - **Kopia przed pierwszym zapisem** w sesji: archiwum `.zap20` (`Project.Archive`) w folderze `tia-mcp-backups` obok folderu projektu. Gdy archiwum się nie uda, robiona jest kopia folderu projektu. Gdy i to się nie uda, zapis jest odrzucany. Ścieżka kopii jest zwracana w wyniku narzędzia. Inny folder ustawisz przez `--backup-dir`.
 - **Ochrona tekstów Program_Alarm.** Teksty alarmów nie są częścią źródła SCL, więc ponowne wygenerowanie istniejącego bloku ze źródła może je usunąć. Dlatego `import_scl` najpierw sprawdza każdy blok, który miałby zostać zastąpiony, oraz FB użyte w nim jako multiinstancje (i FB instancji DB). Jeśli któryś używa `Program_Alarm`, import jest **odrzucany** i nic się nie zmienia. Taką zmianę robisz ręcznie w TIA. Jeśli bloku nie da się sprawdzić (np. wywołuje FB w LAD/FBD, który nie ma źródła tekstowego), import też jest odrzucany, chyba że wprost na to pozwolisz (`allow_unverified=true`).
 - `import_scl` **nie zapisuje** projektu. Zmiany zapisujesz przez `tia_save_project` albo w TIA.

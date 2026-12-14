@@ -10,7 +10,24 @@ namespace Siemens.Engineering
 {
     internal static class Stub { public static Exception Fail() => new NotSupportedException("Siemens.Engineering stub: build against the real TIA Portal V20 Openness DLLs."); }
 
-    public interface IEngineeringObject { }
+    public interface IEngineeringObject
+    {
+        object GetAttribute(string name);
+        void SetAttribute(string name, object value);
+        IList<EngineeringAttributeInfo> GetAttributeInfos();
+    }
+    public enum EngineeringAttributeAccessMode { None = 0, Read = 1, Write = 2, ReadWrite = 3 }
+    public abstract class EngineeringAttributeInfo
+    {
+        public string Name => throw Stub.Fail();
+        public EngineeringAttributeAccessMode AccessMode => throw Stub.Fail();
+    }
+    public abstract class StubObject : IEngineeringObject
+    {
+        public object GetAttribute(string name) => throw Stub.Fail();
+        public void SetAttribute(string name, object value) => throw Stub.Fail();
+        public IList<EngineeringAttributeInfo> GetAttributeInfos() => throw Stub.Fail();
+    }
     public interface IEngineeringService { }
     public interface IEngineeringServiceProvider { T GetService<T>() where T : class, IEngineeringService; }
 
@@ -29,10 +46,11 @@ namespace Siemens.Engineering
     public enum TiaPortalMode { WithoutUserInterface = 0, WithUserInterface = 1 }
     public enum ProjectArchivationMode { None = 0, Compressed = 1, DiscardRestorableData = 2, DiscardRestorableDataAndCompressed = 3 }
 
-    public class TiaPortal : IEngineeringObject, IDisposable
+    public class TiaPortal : StubObject, IDisposable
     {
         public TiaPortal(TiaPortalMode mode) => throw Stub.Fail();
         public ProjectComposition Projects => throw Stub.Fail();
+        public HW.HardwareCatalog.HardwareCatalog HardwareCatalog => throw Stub.Fail();
         public event EventHandler<EventArgs> Disposed { add => throw Stub.Fail(); remove => throw Stub.Fail(); }
         public static IList<TiaPortalProcess> GetProcesses() => throw Stub.Fail();
         public void Dispose() => throw Stub.Fail();
@@ -51,7 +69,7 @@ namespace Siemens.Engineering
         public Project Open(FileInfo path) => throw Stub.Fail();
     }
 
-    public abstract class Project : IEngineeringObject
+    public abstract class Project : StubObject
     {
         public string Name => throw Stub.Fail();
         public FileInfo Path => throw Stub.Fail();
@@ -63,9 +81,9 @@ namespace Siemens.Engineering
         public void Archive(DirectoryInfo targetDirectory, string targetName, ProjectArchivationMode archivationMode) => throw Stub.Fail();
     }
 
-    public abstract class Language : IEngineeringObject { public CultureInfo Culture => throw Stub.Fail(); }
-    public abstract class MultilingualText : IEngineeringObject { public MultilingualTextItemComposition Items => throw Stub.Fail(); }
-    public abstract class MultilingualTextItem : IEngineeringObject
+    public abstract class Language : StubObject { public CultureInfo Culture => throw Stub.Fail(); }
+    public abstract class MultilingualText : StubObject { public MultilingualTextItemComposition Items => throw Stub.Fail(); }
+    public abstract class MultilingualTextItem : StubObject
     {
         public Language Language => throw Stub.Fail();
         public string Text => throw Stub.Fail();
@@ -75,29 +93,59 @@ namespace Siemens.Engineering
 
 namespace Siemens.Engineering.HW
 {
-    public abstract class HardwareObject : IEngineeringObject, IEngineeringServiceProvider
+    public abstract class HardwareObject : StubObject, IEngineeringServiceProvider
     {
         public string Name => throw Stub.Fail();
         public DeviceItemComposition DeviceItems => throw Stub.Fail();
         public T GetService<T>() where T : class, IEngineeringService => throw Stub.Fail();
+        public bool CanPlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
+        public DeviceItem PlugNew(string typeIdentifier, string name, int positionNumber) => throw Stub.Fail();
     }
-    public abstract class Device : HardwareObject { }
-    public abstract class DeviceItem : HardwareObject { }
-    public abstract class DeviceComposition : StubList<Device> { }
+    public abstract class Device : HardwareObject
+    {
+        public void Delete() => throw Stub.Fail();
+    }
+    public abstract class DeviceItem : HardwareObject
+    {
+        public AddressComposition Addresses => throw Stub.Fail();
+        public void Delete() => throw Stub.Fail();
+    }
+    public abstract class Address : StubObject { }
+    public abstract class AddressComposition : StubList<Address> { }
+    public abstract class Node : StubObject { public string Name => throw Stub.Fail(); }
+    public abstract class NodeComposition : StubList<Node> { }
+    public abstract class DeviceComposition : StubList<Device>
+    {
+        public Device CreateWithItem(string typeIdentifier, string name, string deviceName) => throw Stub.Fail();
+    }
     public abstract class DeviceItemComposition : StubList<DeviceItem> { }
-    public abstract class DeviceGroup : IEngineeringObject
+    public abstract class DeviceGroup : StubObject
     {
         public string Name => throw Stub.Fail();
         public DeviceComposition Devices => throw Stub.Fail();
     }
     public abstract class DeviceUserGroup : DeviceGroup { public DeviceUserGroupComposition Groups => throw Stub.Fail(); }
     public abstract class DeviceUserGroupComposition : StubList<DeviceUserGroup> { }
-    public abstract class Software : IEngineeringObject { public string Name => throw Stub.Fail(); }
+    public abstract class Software : StubObject { public string Name => throw Stub.Fail(); }
 }
 
 namespace Siemens.Engineering.HW.Features
 {
-    public abstract class SoftwareContainer : IEngineeringObject, IEngineeringService { public HW.Software Software => throw Stub.Fail(); }
+    public abstract class SoftwareContainer : StubObject, IEngineeringService { public HW.Software Software => throw Stub.Fail(); }
+    public abstract class NetworkInterface : StubObject, IEngineeringService { public HW.NodeComposition Nodes => throw Stub.Fail(); }
+}
+
+namespace Siemens.Engineering.HW.HardwareCatalog
+{
+    public abstract class HardwareCatalog : StubObject { public IList<CatalogEntry> Find(string filter) => throw Stub.Fail(); }
+    public abstract class CatalogEntry : StubObject
+    {
+        public string ArticleNumber => throw Stub.Fail();
+        public string CatalogPath => throw Stub.Fail();
+        public string Description => throw Stub.Fail();
+        public string TypeIdentifier => throw Stub.Fail();
+        public string Version => throw Stub.Fail();
+    }
 }
 
 namespace Siemens.Engineering.SW
@@ -116,7 +164,7 @@ namespace Siemens.Engineering.SW.Blocks
 {
     public enum ProgrammingLanguage { Undef = 0, STL = 1, LAD = 2, FBD = 3, SCL = 4, DB = 5, GRAPH = 6 }
 
-    public abstract class PlcBlock : IEngineeringObject, ExternalSources.IGenerateSource
+    public abstract class PlcBlock : StubObject, ExternalSources.IGenerateSource
     {
         public string Name => throw Stub.Fail();
         public int Number => throw Stub.Fail();
@@ -132,7 +180,7 @@ namespace Siemens.Engineering.SW.Blocks
     public abstract class InstanceDB : DataBlock { }
     public abstract class ArrayDB : DataBlock { }
     public abstract class PlcBlockComposition : StubList<PlcBlock> { }
-    public abstract class PlcBlockGroup : IEngineeringObject
+    public abstract class PlcBlockGroup : StubObject
     {
         public string Name => throw Stub.Fail();
         public PlcBlockComposition Blocks => throw Stub.Fail();
@@ -149,7 +197,7 @@ namespace Siemens.Engineering.SW.ExternalSources
     public enum GenerateOptions { None = 0, WithDependencies = 1 }
     public interface IGenerateSource { }
 
-    public abstract class PlcExternalSource : IEngineeringObject
+    public abstract class PlcExternalSource : StubObject
     {
         public string Name => throw Stub.Fail();
         public IList<IEngineeringObject> GenerateBlocksFromSource(GenerateBlockOption option) => throw Stub.Fail();
@@ -159,7 +207,7 @@ namespace Siemens.Engineering.SW.ExternalSources
     {
         public PlcExternalSource CreateFromFile(string name, string path) => throw Stub.Fail();
     }
-    public abstract class PlcExternalSourceGroup : IEngineeringObject { public PlcExternalSourceComposition ExternalSources => throw Stub.Fail(); }
+    public abstract class PlcExternalSourceGroup : StubObject { public PlcExternalSourceComposition ExternalSources => throw Stub.Fail(); }
     public abstract class PlcExternalSourceSystemGroup : PlcExternalSourceGroup
     {
         public void GenerateSource(IEnumerable<IGenerateSource> blocks, FileInfo sourceFile, GenerateOptions options) => throw Stub.Fail();
@@ -168,14 +216,14 @@ namespace Siemens.Engineering.SW.ExternalSources
 
 namespace Siemens.Engineering.SW.Tags
 {
-    public abstract class PlcTag : IEngineeringObject
+    public abstract class PlcTag : StubObject
     {
         public string Name => throw Stub.Fail();
         public string DataTypeName => throw Stub.Fail();
         public string LogicalAddress => throw Stub.Fail();
         public MultilingualText Comment => throw Stub.Fail();
     }
-    public abstract class PlcUserConstant : IEngineeringObject
+    public abstract class PlcUserConstant : StubObject
     {
         public string Name => throw Stub.Fail();
         public string DataTypeName => throw Stub.Fail();
@@ -184,7 +232,7 @@ namespace Siemens.Engineering.SW.Tags
     }
     public abstract class PlcTagComposition : StubList<PlcTag> { }
     public abstract class PlcUserConstantComposition : StubList<PlcUserConstant> { }
-    public abstract class PlcTagTable : IEngineeringObject
+    public abstract class PlcTagTable : StubObject
     {
         public string Name => throw Stub.Fail();
         public bool IsDefault => throw Stub.Fail();
@@ -192,7 +240,7 @@ namespace Siemens.Engineering.SW.Tags
         public PlcUserConstantComposition UserConstants => throw Stub.Fail();
     }
     public abstract class PlcTagTableComposition : StubList<PlcTagTable> { }
-    public abstract class PlcTagTableGroup : IEngineeringObject
+    public abstract class PlcTagTableGroup : StubObject
     {
         public string Name => throw Stub.Fail();
         public PlcTagTableComposition TagTables => throw Stub.Fail();
@@ -207,14 +255,14 @@ namespace Siemens.Engineering.Compiler
 {
     public enum CompilerResultState { Success = 0, Information = 1, Warning = 2, Error = 3 }
     public interface ICompilable : IEngineeringService { CompilerResult Compile(); }
-    public abstract class CompilerResult : IEngineeringObject
+    public abstract class CompilerResult : StubObject
     {
         public CompilerResultState State => throw Stub.Fail();
         public int ErrorCount => throw Stub.Fail();
         public int WarningCount => throw Stub.Fail();
         public CompilerResultMessageComposition Messages => throw Stub.Fail();
     }
-    public abstract class CompilerResultMessage : IEngineeringObject
+    public abstract class CompilerResultMessage : StubObject
     {
         public string Description => throw Stub.Fail();
         public CompilerResultState State => throw Stub.Fail();

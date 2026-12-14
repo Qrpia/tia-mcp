@@ -183,6 +183,82 @@ namespace TiaMcp.Tools
             [Description("Also list informational messages. Default false.")] bool include_info = false)
             => Run("compile", () => CompileService.Compile(ResolvePlc(plc), include_info));
 
+        // ---------------------------------------------------------------- hardware
+
+        [McpServerTool(Name = "list_hardware", ReadOnly = true, Idempotent = true)]
+        [Description("Hardware configuration tree: devices, racks, CPU, modules and interfaces with position, order number, firmware, " +
+                     "I/O addresses and network nodes (IP, subnet mask, PROFINET name). Each line ends with the item path used by the other hardware tools.")]
+        public Task<CallToolResult> ListHardware(
+            [Description("Optional device name to show only one device.")] string? device = null)
+            => Run("list_hardware", () => HardwareService.ListHardware(TiaSession.Current.RequireProject(), device));
+
+        [McpServerTool(Name = "get_hw_attributes", ReadOnly = true, Idempotent = true)]
+        [Description("All Openness attributes (name, access, value) of a device, device item, network node or I/O address range. " +
+                     "Use it to find the exact attribute name before set_hw_attribute.")]
+        public Task<CallToolResult> GetHwAttributes(
+            [Description("Path from list_hardware, e.g. 'PLC_1' (device) or 'PLC_1/PLC_1/PROFINET interface_1'.")] string path,
+            [Description("item (default), node (network node of an interface) or address (I/O address range of a module).")] string target = "item",
+            [Description("Index of the node or address range (the #n in list_hardware). Default 0.")] int index = 0)
+            => Run("get_hw_attributes", () => HardwareService.GetAttributes(TiaSession.Current.RequireProject(), path, target, index));
+
+        [McpServerTool(Name = "search_hw_catalog", ReadOnly = true, Idempotent = true)]
+        [Description("Search the TIA hardware catalog by order number or text. Returns TypeIdentifier values for plug_module and create_device.")]
+        public Task<CallToolResult> SearchHwCatalog(
+            [Description("Order number (e.g. '6ES7 131-6BH01') or part of the name.")] string filter,
+            [Description("Maximum number of results. Default 30.")] int max_results = 30)
+            => Run("search_hw_catalog", () => HardwareService.SearchCatalog(TiaSession.Current.RequirePortal(), filter, Math.Max(1, max_results)));
+
+        [McpServerTool(Name = "set_hw_attribute", Destructive = true)]
+        [Description("Change one hardware attribute. Examples: IP -> target=node, attribute 'Address'; subnet mask -> 'SubnetMask'; " +
+                     "PROFINET name -> 'PnDeviceName' (often needs 'PnDeviceNameAutoGeneration'=false first); I/O start address -> " +
+                     "target=address, attribute 'StartAddress'; module parameters -> target=item, names from get_hw_attributes. " +
+                     "The value is converted to the attribute's type (bool, number, enum name, text). Backup before the first write; blocked with --read-only.")]
+        public Task<CallToolResult> SetHwAttribute(
+            [Description("Path from list_hardware.")] string path,
+            [Description("Attribute name exactly as get_hw_attributes shows it.")] string attribute,
+            [Description("New value as text.")] string value,
+            [Description("item (default), node or address.")] string target = "item",
+            [Description("Index of the node or address range. Default 0.")] int index = 0)
+            => Write("set_hw_attribute", () => HardwareService.SetAttribute(TiaSession.Current.RequireProject(), path, target, index, attribute, value));
+
+        [McpServerTool(Name = "plug_module", Destructive = true)]
+        [Description("Plug a new module from the catalog into a rack/station slot (HardwareObject.PlugNew). " +
+                     "Get type_identifier from search_hw_catalog and free positions from list_hardware. Backup before the first write; blocked with --read-only.")]
+        public Task<CallToolResult> PlugModule(
+            [Description("Path of the parent (usually the rack, e.g. 'IO_Station/Rack_0').")] string parent_path,
+            [Description("TypeIdentifier, e.g. 'OrderNumber:6ES7 131-6BH01-0BA0/V2.0'.")] string type_identifier,
+            [Description("Name of the new module.")] string name,
+            [Description("Slot position number.")] int position)
+            => Write("plug_module", () => HardwareService.PlugModule(TiaSession.Current.RequireProject(), parent_path, type_identifier, name, position));
+
+        [McpServerTool(Name = "delete_hw_item", Destructive = true)]
+        [Description("Delete a module (device item) or a whole device. Deleting a device also deletes its PLC program. " +
+                     "confirm_name must repeat the exact name of the object. Backup before the first write; blocked with --read-only.")]
+        public Task<CallToolResult> DeleteHwItem(
+            [Description("Path from list_hardware. A path with only the device name deletes the whole device.")] string path,
+            [Description("Exact name of the object being deleted (last part of the path), as a safety check.")] string confirm_name)
+            => Write("delete_hw_item", () => HardwareService.DeleteItem(TiaSession.Current.RequireProject(), path, confirm_name));
+
+        [McpServerTool(Name = "create_device", Destructive = true)]
+        [Description("Create a new device from the catalog (Devices.CreateWithItem), e.g. a CPU or an ET 200SP interface module. " +
+                     "Backup before the first write; blocked with --read-only.")]
+        public Task<CallToolResult> CreateDevice(
+            [Description("TypeIdentifier from search_hw_catalog.")] string type_identifier,
+            [Description("Name of the main item (e.g. 'PLC_2' or 'IM155-6').")] string name,
+            [Description("Name of the device/station (e.g. 'PLC_2' or 'IO_Station_1').")] string device_name)
+            => Write("create_device", () => HardwareService.CreateDevice(TiaSession.Current.RequireProject(), type_identifier, name, device_name));
+
+        /// <summary>A write tool: read-only check and project backup before the change; backup path is reported.</summary>
+        private Task<CallToolResult> Write(string tool, Func<string> change) => Run(tool, () =>
+        {
+            var session = TiaSession.Current;
+            session.RequireWritable(tool);
+            var backup = session.EnsureBackup(out var created);
+            var text = change();
+            return text + Environment.NewLine + BackupLine(backup, created) + Environment.NewLine +
+                   "Not saved yet: call tia_save_project to keep the change.";
+        }, writes: true);
+
         // ---------------------------------------------------------------- plumbing
 
         private static PlcEntry ResolvePlc(string? plc) =>

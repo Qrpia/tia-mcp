@@ -101,7 +101,9 @@ def main():
         names = sorted(t["name"] for t in tools)
         print("tools:", ", ".join(names))
         expected = {"tia_attach", "tia_open_project", "tia_status", "tia_save_project", "list_plcs", "list_blocks",
-                    "export_block_scl", "import_scl", "compile", "list_tag_tables", "export_tag_table"}
+                    "export_block_scl", "import_scl", "compile", "list_tag_tables", "export_tag_table",
+                    "export_block_xml", "list_hardware", "get_hw_attributes", "search_hw_catalog", "set_hw_attribute",
+                    "plug_module", "delete_hw_item", "create_device"}
         missing = expected - set(names)
         if missing:
             failures.append("missing tools: " + ", ".join(sorted(missing)))
@@ -119,6 +121,7 @@ def main():
         if args.block:
             call("export_block_scl", dict(plc, block=args.block), expect_ok=True)
         call("list_tag_tables", plc, expect_ok=live or None)
+        call("list_hardware", expect_ok=live or None)
         if args.table:
             call("export_tag_table", dict(plc, table=args.table), expect_ok=True)
         if args.import_file:
