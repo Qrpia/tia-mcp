@@ -17,6 +17,7 @@ namespace TiaMcp
         {
             // Must run before anything touches Siemens.Engineering.
             OpennessResolver.Register();
+            PlcSimResolver.Register();
 
             // stdout belongs to MCP. Anything else that writes to Console.Out (Openness, libraries) goes to stderr.
             // The MCP stdio transport writes to the raw stdout stream, not to Console.Out.
@@ -53,6 +54,7 @@ namespace TiaMcp
             Log.Info($"tia-mcp {typeof(Program).Assembly.GetName().Version} starting. read-only={options.ReadOnly}, " +
                      $"log={Log.FilePath ?? "(stderr only)"}, x64={Environment.Is64BitProcess}");
             Log.Info(OpennessResolver.Diagnostics().Replace(Environment.NewLine, " | "));
+            Log.Info(PlcSimResolver.Diagnostics().Replace(Environment.NewLine, " | "));
 
             try
             {
@@ -81,7 +83,7 @@ namespace TiaMcp
 
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton<OpennessThread>();
-            builder.Services
+            var mcp = builder.Services
                 .AddMcpServer(o =>
                 {
                     o.ServerInfo = new Implementation { Name = "tia-mcp", Version = "0.1.0" };
@@ -94,10 +96,16 @@ namespace TiaMcp
                         "texts on V20, so the server refuses; tell the user to change such blocks in TIA Portal by hand. " +
                         "Hardware: list_hardware, get_hw_attributes, set_hw_attribute, plug_module, delete_hw_item, create_device; " +
                         "TypeIdentifier = 'OrderNumber:<MLFB>/<firmware>' (search_hw_catalog or build_type_identifier). " +
-                        "No download to the PLC and no online functions.";
+                        "No download to a real PLC and no online functions. " +
+                        "Simulation (S7-PLCSIM Advanced, simulated controllers only): sim_list_instances, sim_power, sim_set_mode, " +
+                        "sim_download (compile first; goes only over the PLCSIM interface), sim_list_tags, sim_read_tags, sim_write_tag, " +
+                        "sim_run_tests (FB_TestRunner: bRunTests, iPassed, iFailed, bAllPassed, statResults).";
                 })
                 .WithStdioServerTransport()
                 .WithTools<TiaTools>();
+#if PLCSIM
+            mcp.WithTools<SimTools>();
+#endif
 
             using var host = builder.Build();
             var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
