@@ -52,7 +52,8 @@ namespace TiaMcp.Infrastructure
             "\n" +
             "Usage: TiaMcp.exe [--read-only] [--log-file <path>] [--backup-dir <dir>]\n" +
             "\n" +
-            "  --read-only         block import_scl, hardware edits and tia_save_project\n" +
+            "  --read-only         block import_scl, hardware edits, tia_save_project and simulator changes\n" +
+            "                      (sim_download, sim_write_tag, sim_memory_reset, sim_run_tests)\n" +
             "  --log-file <path>   log file (default %LOCALAPPDATA%\\tia-mcp\\logs\\tia-mcp-<date>.log)\n" +
             "  --backup-dir <dir>  folder for project backups (default: tia-mcp-backups next to the project folder)\n" +
             "\n" +

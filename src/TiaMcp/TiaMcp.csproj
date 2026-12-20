@@ -46,6 +46,36 @@
     <Warning Condition="'$(UseOpennessStub)' == 'true'" Text="TiaMcp: TIA Portal V20 Openness not found. Building against the compile-only STUB; the result cannot talk to TIA Portal. Set TiaPortalLocation or pass /p:TiaPublicApiDir=..." />
   </Target>
 
+  <!--
+    S7-PLCSIM Advanced Runtime API (optional). Referenced from its installation with Private=false; at RUN time
+    Infrastructure/PlcSimResolver.cs loads it (AssemblyResolve). Without it the sim_* tools are left out of the build.
+    Override with /p:PlcSimAdvApiDir=... or the PlcSimAdvApiDir environment variable.
+  -->
+  <PropertyGroup>
+    <_CommonX86>$([System.Environment]::GetEnvironmentVariable('CommonProgramFiles(x86)'))</_CommonX86>
+    <PlcSimAdvApiDir Condition="'$(PlcSimAdvApiDir)' == '' and '$(_CommonX86)' != '' and Exists('$(_CommonX86)\Siemens\PLCSIMADV\API\7.0\Siemens.Simatic.Simulation.Runtime.Api.x64.dll')">$(_CommonX86)\Siemens\PLCSIMADV\API\7.0</PlcSimAdvApiDir>
+    <PlcSimAdvApiDir Condition="'$(PlcSimAdvApiDir)' == '' and Exists('C:\Program Files (x86)\Common Files\Siemens\PLCSIMADV\API\7.0\Siemens.Simatic.Simulation.Runtime.Api.x64.dll')">C:\Program Files (x86)\Common Files\Siemens\PLCSIMADV\API\7.0</PlcSimAdvApiDir>
+    <UsePlcSim Condition="'$(PlcSimAdvApiDir)' != '' and Exists('$(PlcSimAdvApiDir)\Siemens.Simatic.Simulation.Runtime.Api.x64.dll')">true</UsePlcSim>
+    <DefineConstants Condition="'$(UsePlcSim)' == 'true'">$(DefineConstants);PLCSIM</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UsePlcSim)' == 'true'">
+    <Reference Include="Siemens.Simatic.Simulation.Runtime.Api.x64">
+      <HintPath>$(PlcSimAdvApiDir)\Siemens.Simatic.Simulation.Runtime.Api.x64.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UsePlcSim)' != 'true'">
+    <Compile Remove="Sim\**" />
+    <Compile Remove="Tools\SimTools.cs" />
+  </ItemGroup>
+
+  <Target Name="ReportPlcSimSource" BeforeTargets="CoreCompile">
+    <Message Importance="high" Condition="'$(UsePlcSim)' == 'true'" Text="TiaMcp: PLCSIM Advanced API = $(PlcSimAdvApiDir)" />
+    <Warning Condition="'$(UsePlcSim)' != 'true'" Text="TiaMcp: S7-PLCSIM Advanced API not found; building without the sim_* tools." />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />

@@ -1,6 +1,6 @@
 # tia-mcp
 
-Prywatny serwer MCP (stdio) dla **Siemens TIA Portal V20** (Openness). Dzięki niemu Claude Code może czytać i poprawiać kod PLC (SCL, S7-1500) w projekcie TIA. Serwer pracuje wyłącznie **offline na projekcie**: nie robi downloadu na PLC i nie używa funkcji online.
+Prywatny serwer MCP (stdio) dla **Siemens TIA Portal V20** (Openness). Dzięki niemu Claude Code może czytać i poprawiać kod PLC (SCL, S7-1500) w projekcie TIA. Serwer pracuje **offline na projekcie** i nie łączy się z prawdziwym sterownikiem. Jedyny wyjątek to **S7-PLCSIM Advanced**: serwer może wgrać program do symulatora, sterować nim i uruchamiać testy PLC (narzędzia `sim_*`).
 
 > Status: wersja 0.1. Kod buduje się i przechodzi test protokołu MCP. Testy na prawdziwym TIA Portal V20 jeszcze przed nami.
 
@@ -85,15 +85,31 @@ python scripts\smoke_test.py artifacts\TiaMcp\TiaMcp.exe --attach --block Main  
 
 Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 
+### Symulacja (S7-PLCSIM Advanced)
+
+| Narzędzie | Co robi |
+|---|---|
+| `sim_list_instances` | Instancje PLCSIM Advanced: stan (Off/Stop/Run), typ CPU, IP, interfejs (PLCSIM/TCPIP), licencja |
+| `sim_power(instance, on?, create?)` | Włącza/wyłącza instancję; `create=true` rejestruje nową |
+| `sim_set_mode(instance, mode)` | `run` albo `stop` |
+| `sim_memory_reset(instance)` | MRES instancji |
+| `sim_download(instance, plc?, hardware?, start?)` | Download programu (i domyślnie sprzętu) z otwartego projektu **wyłącznie przez interfejs PG/PC „PLCSIM”** (Softbus), więc nie dosięgnie prawdziwego PLC. Odpowiada na okna downloadu jak dla symulatora (STOP, reinicjalizacja DB, nadpisanie danych systemowych, start po downloadzie) i wypisuje każdą odpowiedź. Odmawia, gdy inna włączona instancja ma IP tego PLC |
+| `sim_list_tags(instance, filter?, max?)` | Nazwy tagów widocznych w symulatorze (tagi PLC, I/Q/M, elementy DB) |
+| `sim_read_tags(instance, tags[])` | Odczyt wartości; struktura, tablica albo cały DB zwraca wszystkie elementy (do 500) |
+| `sim_write_tag(instance, tag, value)` | Zapis jednej wartości elementarnej (`TRUE`, `42`, `3.14`, `16#00FF`) |
+| `sim_run_tests(instance, runner?, timeout_s?)` | Testy PLC z `FB_TestRunner`: zbocze na `bRunTests`, czeka na koniec, zwraca `iPassed`, `iFailed`, `bAllPassed` i całe `statResults` |
+
+Typowy cykl: `import_scl` → `compile` → `sim_download` → `sim_run_tests`. Nazwy tagów: `"DB_Test".rValue` albo `DB_Test.rValue`. Elementy DB są widoczne, jeśli mają zaznaczone „Dostępne z HMI/OPC UA”.
+
 ## Zasady
 
-- **`--read-only`** blokuje `import_scl`, wszystkie zmiany sprzętu i `tia_save_project`. Domyślnie zapis jest włączony.
+- **`--read-only`** blokuje `import_scl`, `import_block_xml`, wszystkie zmiany sprzętu, `tia_save_project` oraz to, co zmienia symulator: `sim_download`, `sim_write_tag`, `sim_memory_reset`, `sim_run_tests`. Domyślnie zapis jest włączony.
 - **Kopia przed pierwszym zapisem** w sesji: archiwum `.zap20` (`Project.Archive`) w folderze `tia-mcp-backups` obok folderu projektu. Gdy archiwum się nie uda, robiona jest kopia folderu projektu. Gdy i to się nie uda, zapis jest odrzucany. Ścieżka kopii jest zwracana w wyniku narzędzia. Inny folder ustawisz przez `--backup-dir`.
 - **Ochrona tekstów Program_Alarm.** Teksty alarmów nie są częścią źródła SCL ani XML bloku (V20, sprawdzone na żywym TIA 2026-12-14: po `import_block_xml(overwrite=true)` tekst alarmu był pusty). Dlatego `import_scl` i `import_block_xml` najpierw sprawdzają blok, który miałby zostać zastąpiony, oraz FB użyte w nim jako multiinstancje (i FB instancji DB). Jeśli któryś używa `Program_Alarm`, import jest **odrzucany** i nic się nie zmienia. Taki blok zmieniasz ręcznie w TIA Portal. Jeśli bloku nie da się sprawdzić (np. wywołuje FB w LAD/FBD), import też jest odrzucany, chyba że wprost na to pozwolisz (`allow_unverified=true`). Badamy zachowanie tekstów przez `PlcAlarmTextProvider` (eksport/import XLSX).
 - `import_scl` **nie zapisuje** projektu. Zmiany zapisujesz przez `tia_save_project` albo w TIA.
 - **stdout** to wyłącznie protokół MCP. Logi idą do stderr i do pliku `%LOCALAPPDATA%\tia-mcp\logs\tia-mcp-RRRRMMDD.log` (zmienisz przez `--log-file`).
 - Każdy wyjątek Openness wraca jako czytelny błąd narzędzia. Serwer się nie wywraca, a po zamknięciu TIA wystarczy ponownie `tia_attach`.
-- Brak downloadu na PLC i funkcji online.
+- Brak downloadu na prawdziwy PLC i funkcji online. Download jest możliwy tylko do PLCSIM Advanced (interfejs „PLCSIM”).
 
 ## Budowa
 

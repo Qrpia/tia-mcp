@@ -10,8 +10,9 @@ namespace TiaMcp.Tia
 {
     public sealed class PlcEntry
     {
-        public PlcEntry(string devicePath, string deviceItemName, PlcSoftware software)
+        public PlcEntry(string devicePath, string deviceItemName, PlcSoftware software, DeviceItem? cpu = null)
         {
+            Cpu = cpu;
             DevicePath = devicePath;
             DeviceItemName = deviceItemName;
             Software = software;
@@ -22,6 +23,9 @@ namespace TiaMcp.Tia
         public string DeviceItemName { get; }
         public PlcSoftware Software { get; }
         public string Name => Software.Name;
+
+        /// <summary>The device item that holds the PLC software (the CPU); owner of the DownloadProvider service.</summary>
+        public DeviceItem? Cpu { get; }
     }
 
     /// <summary>Finds PLC software in the project: Device -> DeviceItem (recursive) -> SoftwareContainer -> PlcSoftware.</summary>
@@ -93,7 +97,7 @@ namespace TiaMcp.Tia
         {
             var container = item.GetService<SoftwareContainer>();
             if (container?.Software is PlcSoftware plc && result.All(r => !ReferenceEquals(r.Software, plc)))
-                result.Add(new PlcEntry(devicePath, item.Name, plc));
+                result.Add(new PlcEntry(devicePath, item.Name, plc, item));
             foreach (var child in item.DeviceItems)
                 CollectItem(child, devicePath, result);
         }
