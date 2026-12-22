@@ -131,7 +131,19 @@ namespace TiaMcp.Tia
 
             var download = providerType.GetMethods().First(m => m.Name == "Download" && m.GetParameters().Length == 4);
             Log.Info($"Download {plc.Name} -> {pcName} / {Get(target, "Name")} ({options})");
-            var result = download.Invoke(provider, new[] { target, pre, post, options })!;
+            object result;
+            try
+            {
+                result = download.Invoke(provider, new[] { target, pre, post, options })!;
+            }
+            catch (Exception ex)
+            {
+                var inner = ErrorFormatter.Unwrap(ex);
+                throw new ToolException("TIA Portal refused the download: " + inner.Message.Trim() + Environment.NewLine +
+                                        $"Used: mode {SimModeName}, PC interface {pcName}, target {Get(target, "Name")}." + Environment.NewLine +
+                                        "Connection configuration:" + Environment.NewLine + DescribeConfiguration(configuration) +
+                                        (handler.Decisions.Count > 0 ? Environment.NewLine + "Dialog answers so far:" + Environment.NewLine + "  " + string.Join(Environment.NewLine + "  ", handler.Decisions) : ""));
+            }
 
             var sb = new StringBuilder();
             sb.AppendLine($"Download {plc.Name} over {pcName} ({Get(target, "Name")}), options {options}: " +
@@ -148,6 +160,35 @@ namespace TiaMcp.Tia
             }
             return sb.ToString().TrimEnd();
         }
+
+        /// <summary>Modes, PC interfaces (with number), their target interfaces and addresses: for error reports.</summary>
+        private static string DescribeConfiguration(object? configuration)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                foreach (var mode in Items(Get(configuration, "Modes")))
+                {
+                    sb.AppendLine($"  mode {Get(mode, "Name")}");
+                    foreach (var pc in Items(Get(mode, "PcInterfaces")))
+                    {
+                        sb.AppendLine($"    PC interface '{Get(pc, "Name")}' #{Get(pc, "Number")}" +
+                                      $" addresses [{string.Join(", ", Items(Get(pc, "Addresses")).Select(a => Get(a, "Name")))}]" +
+                                      $" subnets [{string.Join(", ", Items(Get(pc, "Subnets")).Select(a => Get(a, "Name")))}]");
+                        foreach (var t in Items(Get(pc, "TargetInterfaces")))
+                            sb.AppendLine($"      target '{Get(t, "Name")}' addresses [{string.Join(", ", Items(Get(t, "Addresses")).Select(a => Get(a, "Name")))}]");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("  (could not read: " + ErrorFormatter.Unwrap(ex).Message + ")");
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        private static IEnumerable<object> Items(object? composition) =>
+            composition is IEnumerable e ? e.Cast<object>().ToList() : new List<object>();
 
         /// <summary>Answers the download dialogs the way a test download to a simulator needs.</summary>
         private sealed class Handler
