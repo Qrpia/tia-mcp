@@ -7,3 +7,7 @@ artifacts/
 *.log
 # Siemens assemblies must never be committed
 Siemens.Engineering*.dll
+
+# Claude Code: personal, per-machine files
+CLAUDE.local.md
+.claude/settings.local.json
