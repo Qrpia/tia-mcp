@@ -35,13 +35,17 @@ namespace TiaMcp.Tools
             => Sim("sim_list_instances", PlcSimService.ListInstances);
 
         [McpServerTool(Name = "sim_power", Destructive = false)]
-        [Description("Power a PLCSIM Advanced instance on or off. With create=true a missing instance is registered first " +
+        [Description("Power a PLCSIM Advanced instance on or off. With create=true and cpu_type a missing instance is registered first " +
                      "(new instances start empty: download a program with sim_download).")]
         public Task<CallToolResult> SimPower(
             [Description("Instance name as shown by sim_list_instances.")] string instance,
             [Description("true = power on, false = power off.")] bool on = true,
-            [Description("Register the instance when it does not exist. Default false.")] bool create = false)
-            => Sim("sim_power", () => PlcSimService.Power(instance, on, create));
+            [Description("Register the instance when it does not exist. Default false.")] bool create = false,
+            [Description("CPU family of the instance; it must match the PLC in the project or TIA rejects the download as incompatible: " +
+                         "ET200SP_Unspecified (ET 200SP CPU, e.g. 1512SP), CPU1500_Unspecified (S7-1500), CPU1500_SW_OC_Unspecified " +
+                         "(software / Open Controller), ET200PRO_Unspecified, or an exact ECPUType. Required with create=true; " +
+                         "for an existing instance it changes the type (only while powered off).")] string? cpu_type = null)
+            => Sim("sim_power", () => PlcSimService.Power(instance, on, create, cpu_type));
 
         [McpServerTool(Name = "sim_set_mode", Destructive = false)]
         [Description("Switch a powered-on PLCSIM Advanced instance to RUN or STOP.")]
@@ -86,7 +90,8 @@ namespace TiaMcp.Tools
         [Description("Download a PLC of the open TIA project to a PLCSIM Advanced instance (Openness DownloadProvider over the " +
                      "PLCSIM/Softbus interface ONLY; it cannot reach a real PLC). Compile first. Answers the download dialogs for a " +
                      "simulator (stop, reinitialize DBs, overwrite system data, start afterwards) and lists every answer. " +
-                     "Refuses when another powered-on instance has the PLC's IP address. Blocked with --read-only.")]
+                     "Refuses when another powered-on instance has the PLC's IP address, or when the instance CPU family (cpu_type) does not match the PLC. " +
+                     "Blocked with --read-only.")]
         public async Task<CallToolResult> SimDownload(
             [Description("Target PLCSIM Advanced instance (must be powered on, PLCSIM mode).")] string instance,
             [Description("PLC name in the project. May be omitted when the project has one PLC.")] string? plc = null,
@@ -101,9 +106,16 @@ namespace TiaMcp.Tools
             Log.Info($"tool {tool}: start");
             try
             {
+                string? family = null, cpuText = null;
                 var ips = await _openness.Run(() =>
-                    DownloadService.ProjectIps(PlcLocator.Resolve(TiaSession.Current.RequireProject(), plc))).ConfigureAwait(false);
-                var targetText = await Task.Run(() => PlcSimService.Locked(() => PlcSimService.PrepareDownload(instance, ips))).ConfigureAwait(false);
+                {
+                    var entry = PlcLocator.Resolve(TiaSession.Current.RequireProject(), plc);
+                    family = DownloadService.SimCpuFamily(entry, out var described);
+                    cpuText = described;
+                    return DownloadService.ProjectIps(entry);
+                }).ConfigureAwait(false);
+                var targetText = await Task.Run(() => PlcSimService.Locked(() =>
+                    PlcSimService.PrepareDownload(instance, ips, family, cpuText))).ConfigureAwait(false);
                 var report = await _openness.Run(() =>
                     DownloadService.Download(PlcLocator.Resolve(TiaSession.Current.RequireProject(), plc), hardware, start)).ConfigureAwait(false);
                 var after = await Task.Run(() => PlcSimService.Locked(() =>

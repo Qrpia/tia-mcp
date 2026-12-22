@@ -90,10 +90,10 @@ Parametr `plc` można pominąć, gdy projekt ma jeden sterownik.
 | Narzędzie | Co robi |
 |---|---|
 | `sim_list_instances` | Instancje PLCSIM Advanced: stan (Off/Stop/Run), typ CPU, IP, interfejs (PLCSIM/TCPIP), licencja |
-| `sim_power(instance, on?, create?)` | Włącza/wyłącza instancję; `create=true` rejestruje nową |
+| `sim_power(instance, on?, create?, cpu_type?)` | Włącza/wyłącza instancję; `create=true` rejestruje nową. `cpu_type` musi pasować do rodziny CPU w projekcie (`ET200SP_Unspecified` dla ET 200SP, `CPU1500_Unspecified` dla S7-1500, `CPU1500_SW_OC_Unspecified` dla Open Controllera), inaczej TIA odrzuci download jako „not compatible”. Dla istniejącej instancji zmienia typ, gdy jest wyłączona |
 | `sim_set_mode(instance, mode)` | `run` albo `stop` |
 | `sim_memory_reset(instance)` | MRES instancji |
-| `sim_download(instance, plc?, hardware?, start?)` | Download programu (i domyślnie sprzętu) z otwartego projektu **wyłącznie przez interfejs PG/PC „PLCSIM”** (Softbus), więc nie dosięgnie prawdziwego PLC. Odpowiada na okna downloadu jak dla symulatora (STOP, reinicjalizacja DB, nadpisanie danych systemowych, start po downloadzie) i wypisuje każdą odpowiedź. Odmawia, gdy inna włączona instancja ma IP tego PLC |
+| `sim_download(instance, plc?, hardware?, start?)` | Download programu (i domyślnie sprzętu) z otwartego projektu **wyłącznie przez interfejs PG/PC „PLCSIM”** (Softbus), więc nie dosięgnie prawdziwego PLC. Odpowiada na okna downloadu jak dla symulatora (STOP, reinicjalizacja DB, nadpisanie danych systemowych, start po downloadzie) i wypisuje każdą odpowiedź. Odmawia, gdy inna włączona instancja ma IP tego PLC albo gdy rodzina CPU instancji nie pasuje do PLC w projekcie (wtedy podaje, jak to naprawić) |
 | `sim_list_tags(instance, filter?, max?)` | Nazwy tagów widocznych w symulatorze (tagi PLC, I/Q/M, elementy DB) |
 | `sim_read_tags(instance, tags[])` | Odczyt wartości; struktura, tablica albo cały DB zwraca wszystkie elementy (do 500) |
 | `sim_write_tag(instance, tag, value)` | Zapis jednej wartości elementarnej (`TRUE`, `42`, `3.14`, `16#00FF`) |

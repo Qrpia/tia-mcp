@@ -35,6 +35,40 @@ namespace TiaMcp.Tia
             return result.Distinct().ToList();
         }
 
+        /// <summary>
+        /// The PLCSIM Advanced CPU family (an ECPUType name) that matches the PLC in the project, or null when unknown.
+        /// A download into an instance of another family stops in Load preview with "online module ... not compatible
+        /// with the configured module" (e.g. 6ES7 SIM-01500-APLC vs. an ET 200SP CPU).
+        /// </summary>
+        public static string? SimCpuFamily(PlcEntry plc, out string described)
+        {
+            var cpu = plc.Cpu ?? throw new ToolException($"PLC {plc.Name}: the CPU device item is unknown.");
+            var order = Attr.Text(cpu, "OrderNumber");
+            object? node = cpu;
+            var deviceType = "";
+            for (var i = 0; i < 10 && node != null; i++)
+            {
+                if (node.GetType().Name == "Device")
+                {
+                    deviceType = Attr.Text(node, "TypeIdentifier");
+                    break;
+                }
+                node = Get(node, "Parent");
+            }
+            described = $"{plc.DeviceItemName} {order} (device type {(deviceType.Length > 0 ? deviceType : "?")})";
+            var key = (deviceType + " " + order + " " + Attr.Text(cpu, "TypeName")).ToUpperInvariant().Replace(" ", "");
+            if (key.Contains("6ES7672-") || key.Contains("SOFTWARECONTROLLER") || key.Contains("OPENCONTROLLER") || key.Contains("1505SP")
+                || key.Contains("1507S") || key.Contains("1508S"))
+                return "CPU1500_SW_OC_Unspecified";
+            if (key.Contains("ET200SP"))
+                return "ET200SP_Unspecified";
+            if (key.Contains("ET200PRO"))
+                return "ET200PRO_Unspecified";
+            if (key.Contains("S71500") || key.StartsWith("SYSTEM:DEVICE.S71500", StringComparison.Ordinal) || key.Contains("6ES751"))
+                return "CPU1500_Unspecified";
+            return null;
+        }
+
         private static void Collect(DeviceItem item, List<string> ips)
         {
             try

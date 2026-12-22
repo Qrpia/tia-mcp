@@ -64,8 +64,9 @@ namespace TiaMcp.Sim
             return sb.ToString().TrimEnd();
         }
 
-        public static string Power(string name, bool on, bool create)
+        public static string Power(string name, bool on, bool create, string? cpuType = null)
         {
+            ECPUType? type = string.IsNullOrWhiteSpace(cpuType) ? (ECPUType?)null : ParseCpuType(cpuType!);
             var exists = SimulationRuntimeManager.RegisteredInstanceInfo.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
             if (!exists)
             {
@@ -74,12 +75,24 @@ namespace TiaMcp.Sim
                 if (!create)
                     throw new ToolException($"Instance '{name}' does not exist. Existing: {ExistingNames()}. " +
                                             "Pass create=true to register a new instance.");
-                Log.Info($"PLCSIM: registering instance {name}");
-                var created = SimulationRuntimeManager.RegisterInstance(name);
+                if (type == null)
+                    throw new ToolException("Pass cpu_type for a new instance: it must match the PLC family in the project, otherwise the download " +
+                                            "stops with 'online module 6ES7 SIM-... not compatible'. Use ET200SP_Unspecified for an ET 200SP CPU, " +
+                                            "CPU1500_Unspecified for an S7-1500, CPU1500_SW_OC_Unspecified for a software/Open Controller.");
+                Log.Info($"PLCSIM: registering instance {name} ({type})");
+                var created = SimulationRuntimeManager.RegisterInstance(type.Value, name);
                 Instances[name] = created;
             }
 
             var instance = Get(name);
+            if (exists && type != null && instance.CPUType != type.Value)
+            {
+                if (instance.OperatingState != EOperatingState.Off)
+                    throw new ToolException($"Instance '{name}' is {instance.CPUType} and powered on. Power it off first (sim_power on=false), " +
+                                            $"then call sim_power again with cpu_type={type}.");
+                Log.Info($"PLCSIM: {name} CPU type {instance.CPUType} -> {type}");
+                instance.CPUType = type.Value;
+            }
             if (on)
             {
                 if (instance.OperatingState != EOperatingState.Off)
@@ -130,9 +143,13 @@ namespace TiaMcp.Sim
         }
 
         /// <summary>For sim_download: the instance must be on, and no other powered-on instance may use the target IP.</summary>
-        public static string PrepareDownload(string name, IReadOnlyCollection<string> projectIps)
+        public static string PrepareDownload(string name, IReadOnlyCollection<string> projectIps, string? family = null, string? projectCpu = null)
         {
             var instance = RequireOn(name);
+            if (family != null && Enum.TryParse<ECPUType>(family, out var wanted) && !SameFamily(instance.CPUType, wanted))
+                throw new ToolException($"Instance '{name}' is {instance.CPUType}, but the PLC in the project is {projectCpu} and needs a {wanted} " +
+                                        "instance. TIA would stop in Load preview with 'online module 6ES7 SIM-... not compatible with the configured module'. " +
+                                        $"Fix: sim_power(instance='{name}', on=false), then sim_power(instance='{name}', on=true, cpu_type='{wanted}').");
             var ips = SafeIps(instance);
             if (instance.CommunicationInterface != ECommunicationInterface.Softbus)
                 throw new ToolException($"Instance '{name}' uses {instance.CommunicationInterface}. sim_download goes only through the " +
@@ -475,6 +492,38 @@ namespace TiaMcp.Sim
             }
             catch { return ""; }
         }
+
+        /// <summary>Accepts an ECPUType name, case-insensitive, plus the aliases ET200SP, S71500, OpenController.</summary>
+        private static ECPUType ParseCpuType(string text)
+        {
+            var key = text.Trim().Replace(" ", "").Replace("-", "").Replace("_", "");
+            switch (key.ToUpperInvariant())
+            {
+                case "ET200SP": return ECPUType.ET200SP_Unspecified;
+                case "S71500": case "CPU1500": return ECPUType.CPU1500_Unspecified;
+                case "OPENCONTROLLER": case "SOFTWARECONTROLLER": return ECPUType.CPU1500_SW_OC_Unspecified;
+                case "ET200PRO": return ECPUType.ET200PRO_Unspecified;
+            }
+            foreach (var n in Enum.GetNames(typeof(ECPUType)))
+                if (string.Equals(n.Replace("_", ""), key, StringComparison.OrdinalIgnoreCase))
+                    return (ECPUType)Enum.Parse(typeof(ECPUType), n);
+            throw new ToolException($"Unknown cpu_type '{text}'. Use one of: ET200SP_Unspecified, CPU1500_Unspecified, " +
+                                    "CPU1500_SW_OC_Unspecified, ET200PRO_Unspecified, or an exact type: " + string.Join(", ", Enum.GetNames(typeof(ECPUType))));
+        }
+
+        /// <summary>Family of a CPU type: the *_Unspecified entry that precedes it in ECPUType.</summary>
+        private static string Family(ECPUType t)
+        {
+            var names = Enum.GetNames(typeof(ECPUType));
+            var values = (ECPUType[])Enum.GetValues(typeof(ECPUType));
+            var idx = Array.IndexOf(values, t);
+            for (var i = idx; i >= 0; i--)
+                if (names[i].EndsWith("_Unspecified", StringComparison.Ordinal))
+                    return names[i];
+            return names[Math.Max(idx, 0)];
+        }
+
+        private static bool SameFamily(ECPUType a, ECPUType b) => Family(a) == Family(b);
 
         private static string FormatVersion(uint v) => $"{v >> 16}.{(v >> 8) & 0xFF}";
 
