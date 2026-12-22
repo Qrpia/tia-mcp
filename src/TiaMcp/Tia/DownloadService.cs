@@ -30,7 +30,7 @@ namespace TiaMcp.Tia
             var cpu = plc.Cpu ?? throw new ToolException($"PLC {plc.Name}: the CPU device item is unknown.");
             Collect(cpu, result);
             // Interfaces are usually children of the CPU; on some devices they sit next to it.
-            if (result.Count == 0 && Get(cpu, "Parent") is DeviceItem parent)
+            if (result.Count == 0 && ParentOf(cpu) is DeviceItem parent)
                 Collect(parent, result);
             return result.Distinct().ToList();
         }
@@ -53,18 +53,18 @@ namespace TiaMcp.Tia
                     deviceType = Attr.Text(node, "TypeIdentifier");
                     break;
                 }
-                node = Get(node, "Parent");
+                node = ParentOf(node);
             }
             described = $"{plc.DeviceItemName} {order} (device type {(deviceType.Length > 0 ? deviceType : "?")})";
             var key = (deviceType + " " + order + " " + Attr.Text(cpu, "TypeName")).ToUpperInvariant().Replace(" ", "");
             if (key.Contains("6ES7672-") || key.Contains("SOFTWARECONTROLLER") || key.Contains("OPENCONTROLLER") || key.Contains("1505SP")
                 || key.Contains("1507S") || key.Contains("1508S"))
                 return "CPU1500_SW_OC_Unspecified";
-            if (key.Contains("ET200SP"))
+            if (key.Contains("ET200SP") || System.Text.RegularExpressions.Regex.IsMatch(key, @"CPU15\d\d[A-Z]*SP"))
                 return "ET200SP_Unspecified";
             if (key.Contains("ET200PRO"))
                 return "ET200PRO_Unspecified";
-            if (key.Contains("S71500") || key.StartsWith("SYSTEM:DEVICE.S71500", StringComparison.Ordinal) || key.Contains("6ES751"))
+            if (key.Contains("S71500") || key.StartsWith("SYSTEM:DEVICE.S71500", StringComparison.Ordinal))
                 return "CPU1500_Unspecified";
             return null;
         }
@@ -257,6 +257,22 @@ namespace TiaMcp.Tia
 
         private static object? Get(object? target, string property) =>
             target?.GetType().GetProperty(property)?.GetValue(target, null);
+
+        /// <summary>Parent of an Openness object; the property may be declared only on the IEngineeringObject interface.</summary>
+        private static object? ParentOf(object node)
+        {
+            try
+            {
+                var prop = node.GetType().GetProperty("Parent")
+                           ?? node.GetType().GetInterfaces().Select(i => i.GetProperty("Parent")).FirstOrDefault(p => p != null);
+                return prop?.GetValue(node, null);
+            }
+            catch (AmbiguousMatchException)
+            {
+                var prop = node.GetType().GetProperties().First(p => p.Name == "Parent" && p.DeclaringType == node.GetType());
+                return prop.GetValue(node, null);
+            }
+        }
 
         private static object? SafeGet(object target, string property)
         {

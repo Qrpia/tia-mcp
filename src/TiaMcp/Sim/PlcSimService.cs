@@ -215,8 +215,7 @@ namespace TiaMcp.Sim
                     }
                     try
                     {
-                        var value = instance.Read(leaf.Name);
-                        sb.AppendLine($"{leaf.Name} = {Format(value)}  ({leaf.DataType})");
+                        sb.AppendLine($"{leaf.Name} = {ReadText(instance, leaf)}  ({leaf.DataType})");
                     }
                     catch (Exception ex)
                     {
@@ -255,10 +254,29 @@ namespace TiaMcp.Sim
         /// <summary>Tag names (quotes removed) that end with the given suffix, e.g. ".bRunTests".</summary>
         public static List<string> FindTags(string name, string suffix)
         {
-            var tags = Tags(name, refresh: true);
+            var tags = Tags(name, refresh: false);
             return tags.Keys.Select(k => k.Replace("\"", ""))
                 .Where(k => k.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+        }
+
+        private static bool IsText(STagInfo t) => t.DataType == EDataType.String || t.DataType == EDataType.WString;
+
+        /// <summary>One leaf as text: STRING/WSTRING through ReadString, everything else through Read.</summary>
+        private static string ReadText(IInstance instance, STagInfo leaf)
+        {
+            if (leaf.DataType == EDataType.String)
+                return "'" + instance.ReadString(leaf.Name) + "'";
+            if (leaf.DataType == EDataType.WString)
+                return "'" + instance.ReadWString(leaf.Name) + "'";
+            return Format(instance.Read(leaf.Name));
+        }
+
+        /// <summary>A text or number value of one leaf, by any accepted spelling; null when the tag does not exist.</summary>
+        public static string? TryReadText(string name, string tag)
+        {
+            var leaves = Expand(name, tag, out _);
+            return leaves.Count == 1 ? ReadText(Get(name), leaves[0]) : null;
         }
 
         public static void WriteBool(string name, string tag, bool value)
@@ -368,7 +386,8 @@ namespace TiaMcp.Sim
                             string.Equals(t.Name, candidate, StringComparison.OrdinalIgnoreCase)
                             || t.Name.StartsWith(prefixDot, StringComparison.OrdinalIgnoreCase)
                             || t.Name.StartsWith(prefixIdx, StringComparison.OrdinalIgnoreCase))
-                        .Where(t => t.PrimitiveDataType != EPrimitiveDataType.Struct && t.PrimitiveDataType != EPrimitiveDataType.Unspecific)
+                        .Where(t => t.PrimitiveDataType != EPrimitiveDataType.Struct
+                                    && (t.PrimitiveDataType != EPrimitiveDataType.Unspecific || IsText(t)))
                         .OrderBy(t => t.Index)
                         .ToList();
                     if (hits.Count > 0)

@@ -136,8 +136,9 @@ namespace TiaMcp.Tools
 
         [McpServerTool(Name = "sim_run_tests", Destructive = false)]
         [Description("Run the PLC unit tests of FB_TestRunner in a simulator: the instance must be in RUN with the test program downloaded. " +
-                     "Sets <runner>.bRunTests, waits until the runner is done (bRunTests back to FALSE, or the passed+failed count stops " +
-                     "changing), then returns iPassed, iFailed, bAllPassed and statResults. Blocked with --read-only.")]
+                     "Gives <test DB>.bRunTests a rising edge, waits for bFinished (or, without it, for bRunTests to reset / the counters to " +
+                     "settle), then returns iPassed, iFailed, bAllPassed, sInfo and one line per case of statResults " +
+                     "(iStatus, iFailStep, sMsg). Blocked with --read-only.")]
         public Task<CallToolResult> SimRunTests(
             [Description("Instance name.")] string instance,
             [Description("Instance DB of FB_TestRunner (e.g. 'DB_TestRunner' or 'FB_TestRunner_DB'). Default: the only DB with a bRunTests member.")] string? runner = null,

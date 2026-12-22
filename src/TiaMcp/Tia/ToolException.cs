@@ -57,6 +57,9 @@ namespace TiaMcp.Tia
                 : $"{typeName}: {ex.Message}";
             if (details.Count > 0)
                 text += Environment.NewLine + string.Join(Environment.NewLine, details.Select(d => "  - " + d));
+            if (ex.Message.IndexOf("online mode", StringComparison.OrdinalIgnoreCase) >= 0)
+                text += Environment.NewLine + "TIA Portal is online (Go online / monitoring is active). Ask the user to go offline in TIA Portal " +
+                        "(Go offline), then call the tool again.";
             return text;
         }
 
