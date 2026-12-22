@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "mcp__tia__tia_attach",
+      "mcp__tia__tia_status",
+      "mcp__tia__list_plcs",
+      "mcp__tia__list_blocks",
+      "mcp__tia__export_block_scl",
+      "mcp__tia__list_tag_tables",
+      "mcp__tia__export_tag_table",
+      "mcp__tia__list_hardware",
+      "mcp__tia__get_hw_attributes",
+      "mcp__tia__search_hw_catalog",
+      "mcp__tia__build_type_identifier",
+      "mcp__tia__compile",
+      "mcp__tia__sim_list_instances",
+      "mcp__tia__sim_list_tags",
+      "mcp__tia__sim_read_tags"
+    ],
+    "ask": [
+      "mcp__tia__tia_save_project",
+      "mcp__tia__delete_hw_item",
+      "mcp__tia__create_device",
+      "mcp__tia__plug_module",
+      "mcp__tia__set_hw_attribute"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__tia__import_scl|mcp__tia__import_block_xml",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/ask-alarm-override.ps1"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

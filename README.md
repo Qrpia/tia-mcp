@@ -2,7 +2,7 @@
 
 Prywatny serwer MCP (stdio) dla **Siemens TIA Portal V20** (Openness). Dzięki niemu Claude Code może czytać i poprawiać kod PLC (SCL, S7-1500) w projekcie TIA. Serwer pracuje **offline na projekcie** i nie łączy się z prawdziwym sterownikiem. Jedyny wyjątek to **S7-PLCSIM Advanced**: serwer może wgrać program do symulatora, sterować nim i uruchamiać testy PLC (narzędzia `sim_*`).
 
-> Status: wersja 0.1. Kod buduje się i przechodzi test protokołu MCP. Testy na prawdziwym TIA Portal V20 jeszcze przed nami.
+> Status: wersja 0.1. Odczyt, `import_scl`, `compile` i katalog sprzętu sprawdzone na prawdziwym TIA Portal V20 (2026-12-14). Pełny cykl z PLCSIM Advanced jeszcze nie.
 
 ## Wymagania
 
@@ -48,7 +48,7 @@ Jeśli TIA jest zainstalowane w innym miejscu: `scripts\build.ps1 -TiaPublicApiD
 2. W Claude Code wpisz `/mcp` i zobacz serwer `tia` oraz jego narzędzia.
 3. Uruchom TIA Portal, otwórz **kopię** projektu i poproś Claude'a: *„podłącz się do TIA i pokaż listę bloków”*. Przy pierwszym podłączeniu TIA Portal pokaże okno z prośbą o dostęp Openness. Potwierdź je w TIA.
 
-Otwieranie projektu i kompilacja mogą trwać ponad minutę. Jeśli Claude Code przerywa narzędzie, zwiększ limit, na przykład `set MCP_TOOL_TIMEOUT=600000` przed uruchomieniem `claude`.
+Otwieranie projektu i kompilacja mogą trwać ponad minutę. Claude Code domyślnie na to czeka, więc nie ustawiaj `MCP_TOOL_TIMEOUT` na małą wartość.
 
 Test protokołu bez Claude'a (Python):
 
@@ -110,6 +110,18 @@ Typowy cykl: `import_scl` → `compile` → `sim_download` → `sim_run_tests`. 
 - **stdout** to wyłącznie protokół MCP. Logi idą do stderr i do pliku `%LOCALAPPDATA%\tia-mcp\logs\tia-mcp-RRRRMMDD.log` (zmienisz przez `--log-file`).
 - Każdy wyjątek Openness wraca jako czytelny błąd narzędzia. Serwer się nie wywraca, a po zamknięciu TIA wystarczy ponownie `tia_attach`.
 - Brak downloadu na prawdziwy PLC i funkcji online. Download jest możliwy tylko do PLCSIM Advanced (interfejs „PLCSIM”).
+
+## Claude Code w tym repo
+
+Te pliki działają, gdy uruchomisz `claude` w folderze repo:
+
+- `CLAUDE.md`: komendy sprawdzające i decyzje, których nie widać w kodzie.
+- `.claude/skills/scl`: Twoje nazewnictwo SCL, cykl zmiany bloku i framework testów. Claude wczytuje go przy pracy z kodem PLC, możesz też wpisać `/scl`.
+- `.claude/rules/openness.md`: zasady dla kodu C#, wczytywane tylko przy pracy w `src/TiaMcp` i `stubs`.
+- `.claude/settings.json`: odczyt i kompilacja bez pytania; pytanie przed zapisem projektu i każdą zmianą sprzętu. Reguły zakładają, że serwer jest zarejestrowany pod nazwą `tia`.
+- `.claude/hooks/ask-alarm-override.ps1`: pytanie przed importem, który wyłącza ochronę `Program_Alarm`.
+
+Własne wyjątki wpisuj do `CLAUDE.local.md` i `.claude/settings.local.json` (są w `.gitignore`).
 
 ## Budowa
 
